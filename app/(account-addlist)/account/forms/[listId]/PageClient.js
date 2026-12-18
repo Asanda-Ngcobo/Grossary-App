@@ -611,15 +611,16 @@ export default function PageClient({ listId, list_name,
                                             {item.recommended_product_name || "Recommended product"}
                                           </p>
 
-                                          <p className={`shrink-0 ${item.loyalty_price ? "line-through": ""} text-sm font-bold text-[#0B2E1E]`}>
+                                          <p className={`shrink-0 ${item.promotion_message === null ? " text-md ": "line-through text-sm"} font-bold text-[#0B2E1E]`}>
                                             {Number.isFinite(Number(item.normal_price))
                                               ? `R${Number(item.normal_price).toFixed(2)}`
                                               : "Price unavailable"}
                                           </p>
 
-                                          {item.loyalty_price && <p
+                                          {item.promotion_message && <p
                                             className="
-                                              inline-flex
+                                              flex flex-row
+                                              gap-2
                                               items-center
                                               mt-2
                                               bg-[#E9FFF4]
@@ -631,7 +632,9 @@ export default function PageClient({ listId, list_name,
                                               py-1
                                             "
                                           >
-                                            Now R{item.loyalty_price}
+                                           <span>{item.promotion_message ?? ''}</span>{" "}
+                                             {item.recommended_retailer === 'SPAR' && <span>R{item.loyalty_price}</span>}
+                                         
                                           </p>}
 
                                           <p className='flex gap-1'>
