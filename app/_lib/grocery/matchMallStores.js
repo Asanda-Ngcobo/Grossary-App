@@ -1,3 +1,4 @@
+
 const MALL_KEYWORDS = [
   "mall",
   "centre",
@@ -6,6 +7,12 @@ const MALL_KEYWORDS = [
   "park",
 ];
 
+const RETAILERS = [
+  "checkers",
+  "pick n pay",
+  "pnp",
+  "spar",
+];
 
 function normalizeText(value) {
   return String(value || "")
@@ -15,45 +22,27 @@ function normalizeText(value) {
     .trim();
 }
 
-
 function isMallStore(storeName) {
-  const name =
-    normalizeText(storeName);
+  const name = normalizeText(storeName);
 
   return MALL_KEYWORDS.some(
-    keyword =>
-      name.includes(keyword)
+    keyword => name.includes(keyword)
   );
 }
 
+function extractMallName(storeName, retailer) {
+  let name = normalizeText(storeName);
 
-function extractMallName(
-  storeName,
-  retailer
-) {
-  let name =
-    normalizeText(storeName);
-
-  const retailerNames = [
-    "checkers",
-    "checkers hyper",
-    "checkers foods",
-    "pick n pay",
-    "pnp",
-  ];
-
-  for (const retailerName of retailerNames) {
+  for (const retailerName of RETAILERS) {
     name = name.replace(
-      retailerName,
+      new RegExp(
+        `\\b${retailerName.replace(/\s+/g, "\\s+")}\\b`,
+        "g"
+      ),
       ""
     );
   }
 
-
-  /*
-   * Remove retailer-specific noise
-   * that isn't part of the mall name.
-   */
   const noiseWords = [
     "fx",
     "hyper",
@@ -62,95 +51,76 @@ function extractMallName(
 
   for (const word of noiseWords) {
     name = name.replace(
-      new RegExp(
-        `\\b${word}\\b`,
-        "g"
-      ),
+      new RegExp(`\\b${word}\\b`, "g"),
       ""
     );
   }
-
 
   return name
     .replace(/\s+/g, " ")
     .trim();
 }
 
-
 function matchMallStores(
-  checkersStores,
-  pnpStores
+  checkersStores = [],
+  pnpStores = [],
+  sparStores = []
 ) {
+  const retailerStores = {
+    checkers: checkersStores,
+    pnp: pnpStores,
+    spar: sparStores,
+  };
 
-  const validCheckers =
-    checkersStores
+  const validStores = {};
+
+  for (const [retailer, stores] of Object.entries(retailerStores)) {
+    validStores[retailer] = stores
       .filter(store =>
-        isMallStore(store.name)
+        isMallStore(
+          store.storeName ?? store.name
+        )
       )
       .map(store => ({
         ...store,
-
-        mallName:
-          extractMallName(
-            store.name,
-            "Checkers"
-          ),
+        mallName: extractMallName(
+          store.storeName ?? store.name,
+          retailer
+        ),
+        retailer,
       }));
-
-
-  const validPnp =
-    pnpStores
-      .filter(store =>
-        isMallStore(store.name)
-      )
-      .map(store => ({
-        ...store,
-
-        mallName:
-          extractMallName(
-            store.name,
-            "Pick n Pay"
-          ),
-      }));
-
-
-  const matchedMalls = [];
-
-
-  for (
-    const checkersStore
-    of validCheckers
-  ) {
-
-    const matchingPnp =
-      validPnp.find(
-        pnpStore =>
-          pnpStore.mallName ===
-          checkersStore.mallName
-      );
-
-
-    if (!matchingPnp) {
-      continue;
-    }
-
-
-    matchedMalls.push({
-      mallName:
-        checkersStore.mallName,
-
-      checkers:
-        checkersStore,
-
-      pnp:
-        matchingPnp,
-    });
   }
 
+  const retailerKeys = Object.keys(validStores);
+  const matchedMalls = [];
+
+  for (let i = 0; i < retailerKeys.length; i++) {
+    for (let j = i + 1; j < retailerKeys.length; j++) {
+      const retailerA = retailerKeys[i];
+      const retailerB = retailerKeys[j];
+
+      for (const storeA of validStores[retailerA]) {
+        const matchingStore = validStores[retailerB].find(
+          storeB =>
+            storeB.mallName &&
+            storeA.mallName &&
+            storeB.mallName === storeA.mallName
+        );
+
+        if (!matchingStore) continue;
+
+        matchedMalls.push({
+          mallName: storeA.mallName,
+          [retailerA]: storeA,
+          [retailerB]: matchingStore,
+          retailers: [retailerA, retailerB],
+        });
+      }
+    }
+  }
 
   return matchedMalls;
 }
-
 
 module.exports = {
   matchMallStores,

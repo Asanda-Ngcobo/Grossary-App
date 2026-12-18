@@ -1,3 +1,4 @@
+
 import { ERROR_COPY, DEFAULT_COPY } from "@/app/(account)/_ui/plusErrors";
 
 function formatMoney(value) {
@@ -48,12 +49,12 @@ function getLoyaltyDetails(retailer) {
   const normalizedRetailer =
     String(retailer || "")
       .trim()
-      .toLowerCase();
+      .toLowerCase()
+      .replace(/\s+/g, "");
 
   if (normalizedRetailer === "checkers") {
     return {
       name: "Xtra Savings",
-      // Checkers blue
       color: "#38A8AE",
       background: "#EAF7F8",
     };
@@ -61,13 +62,20 @@ function getLoyaltyDetails(retailer) {
 
   if (
     normalizedRetailer === "pnp" ||
-    normalizedRetailer === "pick n pay"
+    normalizedRetailer === "picknpay"
   ) {
     return {
       name: "Smart Shopper",
-      // Pick n Pay blue
       color: "#003359",
       background: "#E8EEF0",
+    };
+  }
+
+  if (normalizedRetailer === "spar") {
+    return {
+      name: "Loyalty",
+      color: "#157946",
+      background: "#EAF5EE",
     };
   }
 
@@ -175,10 +183,16 @@ function getItemDisplayData(item) {
     product?.loyaltyPrice ??
     null;
 
-  const normalUnitPrice =
-    item?.normalUnitPrice ??
-    product?.price ??
-    null;
+  const normalPrice =
+  item?.normalPrice ??
+  item?.regularPrice ??
+  item?.normalUnitPrice ??
+  product?.normalPrice ??
+  product?.regularPrice ??
+  product?.normalUnitPrice ??
+  product?.price ??
+  item?.unitPrice ??
+  null;
 
   const qualifyingBundles =
     Number(
@@ -193,27 +207,27 @@ function getItemDisplayData(item) {
     );
 
   return {
-    product,
-    requestedItem,
-    brandName,
-    productName,
-    requestedName,
-    quantity,
-    unitPrice,
-    lineTotal,
-    promotionalSavings,
-    loyaltySavings,
-    loyaltyApplied,
-    promotionType,
-    promotionMechanic,
-    promotionQuantity,
-    promotionBundlePrice,
-    promotionMessage,
-    loyaltyPrice,
-    normalUnitPrice,
-    qualifyingBundles,
-    remainingQuantity,
-  };
+  product,
+  requestedItem,
+  brandName,
+  productName,
+  requestedName,
+  quantity,
+  unitPrice,
+  lineTotal,
+  promotionalSavings,
+  loyaltySavings,
+  loyaltyApplied,
+  promotionType,
+  promotionMechanic,
+  promotionQuantity,
+  promotionBundlePrice,
+  promotionMessage,
+  loyaltyPrice,
+  normalPrice,
+  qualifyingBundles,
+  remainingQuantity,
+};
 }
 
 /*
@@ -263,16 +277,15 @@ function GrossaryPlusResults({
   setplus,
 }) {
   /*
-   * API may pass either:
+   * API may pass:
    *
    * data.result
-   *
-   * OR
-   *
-   * the entire response.
+   * data.fullResult
+   * OR the entire response.
    */
   const data =
     results?.result ||
+    results?.fullResult ||
     results;
 
   const optimization =
@@ -304,49 +317,32 @@ function GrossaryPlusResults({
    */
   const itemSavings =
     allocations.reduce(
-      (
-        basketTotal,
-        store
-      ) => {
+      (basketTotal, store) => {
         const storeItems =
-          Array.isArray(
-            store?.items
-          )
+          Array.isArray(store?.items)
             ? store.items
             : [];
 
         const storeSavings =
           storeItems.reduce(
-            (
-              savingsTotal,
-              item
-            ) => {
+            (savingsTotal, item) => {
               const itemData =
-                getItemDisplayData(
-                  item
-                );
+                getItemDisplayData(item);
 
               return (
                 savingsTotal +
                 Number(
-                  itemData
-                    .promotionalSavings ||
-                  0
+                  itemData.promotionalSavings || 0
                 ) +
                 Number(
-                  itemData
-                    .loyaltySavings ||
-                  0
+                  itemData.loyaltySavings || 0
                 )
               );
             },
             0
           );
 
-        return (
-          basketTotal +
-          storeSavings
-        );
+        return basketTotal + storeSavings;
       },
       0
     );
@@ -359,10 +355,8 @@ function GrossaryPlusResults({
    */
   const splitSavings =
     Number(
-      optimized
-        ?.combinationSavings ??
-      optimization
-        ?.combinationSavings ??
+      optimized?.combinationSavings ??
+      optimization?.combinationSavings ??
       0
     );
 
@@ -372,8 +366,7 @@ function GrossaryPlusResults({
    * ------------------------------------------------
    */
   const grossaryPlusSavings =
-    itemSavings +
-    splitSavings;
+    itemSavings + splitSavings;
 
   const storesUsed =
     Number(
@@ -386,35 +379,20 @@ function GrossaryPlusResults({
    * ------------------------------------------------
    * Convenience option
    * ------------------------------------------------
-   *
-   * The convenience option is ONLY shown when
-   * every requested item was matched at that
-   * store.
-   *
-   * A partial single-store basket (some items
-   * not found) is hidden, because its total is
-   * not comparable with the full shopping plan.
-   * ------------------------------------------------
    */
   const cheapestSingleStore =
-    optimization
-      ?.singleStoreOptions
-      ?.cheapest ||
-    optimized
-      ?.cheapestSingleStore ||
+    optimization?.singleStoreOptions?.cheapest ||
+    optimized?.cheapestSingleStore ||
     null;
 
   const convenienceItems =
-    Array.isArray(
-      cheapestSingleStore?.items
-    )
+    Array.isArray(cheapestSingleStore?.items)
       ? cheapestSingleStore.items
       : [];
 
   const convenienceMatchedCount =
     Number(
-      cheapestSingleStore
-        ?.matchedCount ??
+      cheapestSingleStore?.matchedCount ??
       convenienceItems.length ??
       0
     );
@@ -424,24 +402,17 @@ function GrossaryPlusResults({
       optimization?.itemCount ??
       data?.itemCount ??
       (
-        optimization?.matchedCount !=
-          null &&
-        optimization?.unmatchedCount !=
-          null
-          ? Number(
-              optimization.matchedCount
-            ) +
-            Number(
-              optimization.unmatchedCount
-            )
+        optimization?.matchedCount != null &&
+        optimization?.unmatchedCount != null
+          ? Number(optimization.matchedCount) +
+            Number(optimization.unmatchedCount)
           : 0
       )
     );
 
   const convenienceExcludedCount =
     Number(
-      cheapestSingleStore
-        ?.unmatchedCount ??
+      cheapestSingleStore?.unmatchedCount ??
       Math.max(
         0,
         totalRequestedItems -
@@ -451,39 +422,42 @@ function GrossaryPlusResults({
 
   const convenienceIsComplete =
     Boolean(cheapestSingleStore) &&
-    cheapestSingleStore.partial !==
-      true &&
-    cheapestSingleStore.complete !==
-      false &&
+    cheapestSingleStore.partial !== true &&
+    cheapestSingleStore.complete !== false &&
     convenienceExcludedCount === 0 &&
     convenienceMatchedCount > 0 &&
     (
       totalRequestedItems === 0 ||
-      convenienceMatchedCount >=
-        totalRequestedItems
+      convenienceMatchedCount >= totalRequestedItems
     );
 
   const convenienceSavings =
     Number(
-      cheapestSingleStore
-        ?.promotionalSavings ||
-      0
+      cheapestSingleStore?.promotionalSavings || 0
     ) +
     Number(
-      cheapestSingleStore
-        ?.loyaltySavings ||
-      0
+      cheapestSingleStore?.loyaltySavings || 0
     );
 
   /*
    * ------------------------------------------------
    * Shopping location
    * ------------------------------------------------
+   *
+   * Some responses return shoppingLocation as
+   * an object, while others return only a name.
+   *
+   * Prefer the actual store-details object.
+   * ------------------------------------------------
    */
   const shoppingLocation =
-    data?.shoppingLocation ||
-    optimization?.location ||
-    null;
+    data?.shoppingLocation &&
+    typeof data.shoppingLocation === "object"
+      ? data.shoppingLocation
+      : optimization?.location &&
+        typeof optimization.location === "object"
+        ? optimization.location
+        : null;
 
   /*
    * ------------------------------------------------
@@ -494,9 +468,7 @@ function GrossaryPlusResults({
     optimization?.complete;
 
   const unmatchedItems =
-    optimization
-      ?.unmatchedItems ||
-    [];
+    optimization?.unmatchedItems || [];
 
   /*
    * ------------------------------------------------
@@ -575,7 +547,7 @@ function GrossaryPlusResults({
           plan
         </h1>
 
-        {shoppingLocation && (
+        {shoppingLocation?.name && (
           <p className="text-sm text-gray-500 mt-2">
             Based on stores around{" "}
             <span className="font-medium text-[#0B2E1E]">
@@ -625,9 +597,7 @@ function GrossaryPlusResults({
                 </p>
 
                 <p className="text-2xl font-bold text-[#1EC677] mt-1">
-                  R{formatMoney(
-                    grossaryPlusSavings
-                  )}
+                  R{formatMoney(grossaryPlusSavings)}
                 </p>
               </div>
 
@@ -641,12 +611,8 @@ function GrossaryPlusResults({
                     {(
                       (
                         grossaryPlusSavings /
-                        (
-                          total +
-                          grossaryPlusSavings
-                        )
-                      ) *
-                      100
+                        (total + grossaryPlusSavings)
+                      ) * 100
                     ).toFixed(0)}
                     %
                   </p>
@@ -665,7 +631,7 @@ function GrossaryPlusResults({
       {/* ================================= */}
       {/* SHOPPING LOCATION */}
       {/* ================================= */}
-      {shoppingLocation && (
+      {shoppingLocation?.name && (
         <section className="bg-white border border-gray-100 rounded-2xl p-5">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#E9FFF4] flex items-center justify-center flex-shrink-0">
@@ -681,14 +647,10 @@ function GrossaryPlusResults({
                 {shoppingLocation.name}
               </p>
 
-              {shoppingLocation.distanceKm !=
-                null && (
+              {shoppingLocation.distanceKm != null && (
                 <p className="text-xs text-gray-500 mt-1">
                   About{" "}
-                  {Number(
-                    shoppingLocation
-                      .distanceKm
-                  ).toFixed(1)}
+                  {Number(shoppingLocation.distanceKm).toFixed(1)}
                   {" "}km away
                 </p>
               )}
@@ -714,380 +676,284 @@ function GrossaryPlusResults({
 
         {allocations.length > 0 ? (
           <div className="space-y-4">
-            {allocations.map(
-              (
-                store,
-                storeIndex
-              ) => {
-                const isCheckers =
-                  store.retailer ===
-                  "Checkers";
+            {allocations.map((store, storeIndex) => {
+              const retailerKey =
+                String(store.retailer || "")
+                  .trim()
+                  .toLowerCase()
+                  .replace(/\s+/g, "");
 
-                const storeDetails =
-                  isCheckers
-                    ? shoppingLocation
-                        ?.checkers
-                    : shoppingLocation
-                        ?.pnp;
+              /*
+               * Correct retailer-to-store mapping.
+               */
+              const storeDetails =
+                retailerKey === "checkers"
+                  ? shoppingLocation?.checkers
+                  : retailerKey === "spar"
+                    ? shoppingLocation?.spar
+                    : retailerKey === "pnp" ||
+                      retailerKey === "picknpay"
+                      ? shoppingLocation?.pnp
+                      : null;
 
-                const storeItems =
-                  Array.isArray(
-                    store.items
-                  )
-                    ? store.items
-                    : [];
+              const storeItems =
+                Array.isArray(store.items)
+                  ? store.items
+                  : [];
 
-                const itemCount =
-                  Number(
-                    store.itemCount ??
-                    storeItems.length
-                  );
+              const itemCount =
+                Number(
+                  store.itemCount ??
+                  storeItems.length
+                );
 
-                const loyalty =
-                  getLoyaltyDetails(
-                    store.retailer
-                  );
+              const loyalty =
+                getLoyaltyDetails(store.retailer);
 
-                return (
-                  <div
-                    key={
-                      store.storeId ||
-                      `${store.retailer}-${storeIndex}`
-                    }
-                    className="bg-white border border-gray-100 rounded-3xl overflow-hidden"
-                  >
-                    {/* STORE HEADER */}
-                    <div className="px-5 py-4 flex items-center justify-between border-b border-gray-100 gap-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center flex-shrink-0">
-                          🛒
-                        </div>
+              const branchName =
+                store.branchName ||
+                storeDetails?.storeName ||
+                storeDetails?.branchName ||
+                storeDetails?.name ||
+                null;
 
-                        <div className="min-w-0">
-                          <p className="text-base font-bold text-[#0B2E1E]">
-                            {store.retailer}
-                          </p>
-
-                          {(store.branchName ||
-                            storeDetails
-                              ?.storeName) && (
-                            <p className="text-xs text-gray-500 mt-0.5 truncate">
-                              {store.branchName ||
-                                storeDetails
-                                  ?.storeName}
-                            </p>
-                          )}
-                        </div>
+              return (
+                <div
+                  key={
+                    store.storeId ||
+                    `${store.retailer}-${storeIndex}`
+                  }
+                  className="bg-white border border-gray-100 rounded-3xl overflow-hidden"
+                >
+                  {/* STORE HEADER */}
+                  <div className="px-5 py-4 flex items-center justify-between border-b border-gray-100 gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center flex-shrink-0">
+                        🛒
                       </div>
 
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-xs text-gray-400">
-                          {itemCount}{" "}
-                          {itemCount === 1
-                            ? "item"
-                            : "items"}
+                      <div className="min-w-0">
+                        <p
+                          className="text-base font-bold"
+                          style={{
+                            color:
+                              retailerKey === "spar"
+                                ? "#157946"
+                                : "#0B2E1E",
+                          }}
+                        >
+                          {store.retailer}
                         </p>
 
-                        <p className="font-bold text-[#0B2E1E] mt-0.5">
-                          R{formatMoney(
-                            store.total
-                          )}
-                        </p>
+                        {branchName && (
+                          <p className="text-xs text-gray-500 mt-0.5 truncate">
+                            {branchName}
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    {/* ITEMS */}
-                    <div className="divide-y divide-gray-100">
-                      {storeItems.map(
-                        (
-                          item,
-                          itemIndex
-                        ) => {
-                          const itemData =
-                            getItemDisplayData(
-                              item
-                            );
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-xs text-gray-400">
+                        {itemCount}{" "}
+                        {itemCount === 1 ? "item" : "items"}
+                      </p>
 
-                          const hasLoyaltySaving =
-                            itemData
-                              .loyaltyApplied &&
-                            itemData
-                              .loyaltySavings >
-                              0;
-
-                          return (
-                            <div
-                              key={
-                                itemData
-                                  .requestedItem
-                                  ?.id ||
-                                item.productId ||
-                                itemIndex
-                              }
-                              className="px-5 py-4"
-                            >
-                              <div className="flex items-start justify-between gap-4">
-                                {/* PRODUCT DETAILS */}
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-semibold text-[#0B2E1E]">
-                                    {
-                                      itemData
-                                        .productName
-                                    }
-                                  </p>
-
-                                  {itemData.requestedName &&
-                                    itemData
-                                      .productName !==
-                                      itemData
-                                        .requestedName && (
-                                      <p className="text-xs text-gray-400 mt-1">
-                                        For:{" "}
-                                        {itemData.brandName
-                                          ? `${itemData.brandName} `
-                                          : ""}
-                                        {
-                                          itemData
-                                            .requestedName
-                                        }
-                                      </p>
-                                    )}
-
-                                  {/* NORMAL PRICE / QUANTITY */}
-                                  <p className="text-xs text-gray-500 mt-1">
-                                    {itemData.quantity}
-                                    {" × R"}
-                                    {formatMoney(
-                                      itemData
-                                        .unitPrice
-                                    )}
-                                  </p>
-
-                                  {/* ========================= */}
-                                  {/* LOYALTY MULTIBUY */}
-                                  {/* ========================= */}
-                                  {itemData
-                                    .loyaltyApplied &&
-                                    itemData
-                                      .promotionMechanic ===
-                                      "MULTIBUY" && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                                        <LoyaltyBadge
-                                          retailer={
-                                            store.retailer
-                                          }
-                                        >
-                                          {
-                                            loyalty.name
-                                          }
-                                          :{" "}
-                                          {itemData
-                                            .promotionMessage ||
-                                            `${itemData.promotionQuantity} for R${formatMoney(
-                                              itemData
-                                                .promotionBundlePrice
-                                            )}`}
-                                        </LoyaltyBadge>
-
-                                        {hasLoyaltySaving && (
-                                          <LoyaltyBadge
-                                            retailer={
-                                              store.retailer
-                                            }
-                                            strong
-                                          >
-                                            Save R
-                                            {formatMoney(
-                                              itemData
-                                                .loyaltySavings
-                                            )}
-                                          </LoyaltyBadge>
-                                        )}
-                                      </div>
-                                    )}
-
-                                  {/* ========================= */}
-                                  {/* LOYALTY FIXED PRICE */}
-                                  {/* ========================= */}
-                                  {itemData
-                                    .loyaltyApplied &&
-                                    itemData
-                                      .promotionMechanic ===
-                                      "FIXED_PRICE" && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                                        <LoyaltyBadge
-                                          retailer={
-                                            store.retailer
-                                          }
-                                        >
-                                          {
-                                            loyalty.name
-                                          }{" "}
-                                          R
-                                          {formatMoney(
-                                            itemData
-                                              .loyaltyPrice ??
-                                            itemData
-                                              .unitPrice
-                                          )}
-                                        </LoyaltyBadge>
-
-                                        {hasLoyaltySaving && (
-                                          <LoyaltyBadge
-                                            retailer={
-                                              store.retailer
-                                            }
-                                            strong
-                                          >
-                                            Save R
-                                            {formatMoney(
-                                              itemData
-                                                .loyaltySavings
-                                            )}
-                                          </LoyaltyBadge>
-                                        )}
-                                      </div>
-                                    )}
-
-                                  {/* ========================= */}
-                                  {/* UNKNOWN LOYALTY MECHANIC */}
-                                  {/* ========================= */}
-                                  {itemData
-                                    .loyaltyApplied &&
-                                    ![
-                                      "MULTIBUY",
-                                      "FIXED_PRICE",
-                                    ].includes(
-                                      itemData
-                                        .promotionMechanic
-                                    ) && (
-                                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                                        <LoyaltyBadge
-                                          retailer={
-                                            store.retailer
-                                          }
-                                        >
-                                          {
-                                            loyalty.name
-                                          }
-                                          {itemData
-                                            .promotionMessage
-                                            ? `: ${itemData.promotionMessage}`
-                                            : ""}
-                                        </LoyaltyBadge>
-
-                                        {hasLoyaltySaving && (
-                                          <LoyaltyBadge
-                                            retailer={
-                                              store.retailer
-                                            }
-                                            strong
-                                          >
-                                            Save R
-                                            {formatMoney(
-                                              itemData
-                                                .loyaltySavings
-                                            )}
-                                          </LoyaltyBadge>
-                                        )}
-                                      </div>
-                                    )}
-
-                                  {/* ========================= */}
-                                  {/* STANDARD PROMOTION */}
-                                  {/* ========================= */}
-                                  {!itemData
-                                    .loyaltyApplied &&
-                                    itemData
-                                      .promotionalSavings >
-                                      0 && (
-                                      <span className="inline-flex items-center mt-2 bg-[#E9FFF4] text-[#168B55] text-xs font-semibold rounded-full px-2.5 py-1">
-                                        Save R
-                                        {formatMoney(
-                                          itemData
-                                            .promotionalSavings
-                                        )}
-                                      </span>
-                                    )}
-                                </div>
-
-                                {/* LINE TOTAL */}
-                                <div className="text-right flex-shrink-0">
-                                  <p className="font-bold text-[#0B2E1E]">
-                                    R{formatMoney(
-                                      itemData
-                                        .lineTotal
-                                    )}
-                                  </p>
-
-                                  {itemData
-                                    .loyaltyApplied ? (
-                                    <p
-                                      className="text-[10px] font-bold uppercase tracking-wide mt-1"
-                                      style={{
-                                        color:
-                                          loyalty.color,
-                                      }}
-                                    >
-                                      {
-                                        loyalty.name
-                                      }{" "}
-                                      price
-                                    </p>
-                                  ) : (
-                                    item.priceSource && (
-                                      <p className="text-[10px] uppercase tracking-wide text-gray-400 mt-1">
-                                        {
-                                          item.priceSource
-                                        }{" "}
-                                        price
-                                      </p>
-                                    )
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* ========================= */}
-                              {/* MULTIBUY EXPLANATION */}
-                              {/* ========================= */}
-                              {itemData
-                                .loyaltyApplied &&
-                                itemData
-                                  .promotionMechanic ===
-                                  "MULTIBUY" &&
-                                itemData
-                                  .qualifyingBundles >
-                                  0 && (
-                                  <p className="text-xs text-gray-400 mt-2">
-                                    {itemData
-                                      .qualifyingBundles}{" "}
-                                    {itemData
-                                      .qualifyingBundles ===
-                                    1
-                                      ? "qualifying bundle"
-                                      : "qualifying bundles"}
-                                    {itemData
-                                      .remainingQuantity >
-                                    0
-                                      ? ` + ${itemData.remainingQuantity} at normal price`
-                                      : ""}
-                                  </p>
-                                )}
-                            </div>
-                          );
-                        }
-                      )}
+                      <p className="font-bold text-[#0B2E1E] mt-0.5">
+                        R{formatMoney(store.total)}
+                      </p>
                     </div>
                   </div>
-                );
-              }
-            )}
+
+                  {/* ITEMS */}
+                  <div className="divide-y divide-gray-100">
+                    {storeItems.map((item, itemIndex) => {
+                      const itemData =
+                        getItemDisplayData(item);
+
+                      const hasLoyaltySaving =
+                        itemData.loyaltyApplied &&
+                        itemData.loyaltySavings > 0;
+
+                      return (
+                        <div
+                          key={
+                            itemData.requestedItem?.id ||
+                            item.productId ||
+                            itemIndex
+                          }
+                          className="px-5 py-4"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            {/* PRODUCT DETAILS */}
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-semibold text-[#0B2E1E]">
+                                {itemData.productName}
+                              </p>
+
+                              {itemData.requestedName &&
+                                itemData.productName !==
+                                  itemData.requestedName && (
+                                  <p className="text-xs text-gray-400 mt-1">
+                                    For:{" "}
+                                    {itemData.brandName
+                                      ? `${itemData.brandName} `
+                                      : ""}
+                                    {itemData.requestedName}
+                                  </p>
+                                )}
+
+                              {/* NORMAL PRICE / QUANTITY */}
+                            <div className="text-xs text-gray-500 mt-1">
+  {itemData.quantity} × R
+  {formatMoney(itemData.unitPrice)}
+
+  {itemData.normalPrice != null &&
+    Number(itemData.normalPrice) >
+      Number(itemData.unitPrice) && (
+      <span className="ml-2 line-through text-gray-400">
+        R{formatMoney(itemData.normalPrice)}
+      </span>
+    )}
+</div>
+
+                              {/* LOYALTY MULTIBUY */}
+                              {itemData.loyaltyApplied &&
+                                itemData.promotionMechanic === "MULTIBUY" && (
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <LoyaltyBadge retailer={store.retailer}>
+                                      {loyalty.name}:{" "}
+                                      {itemData.promotionMessage ||
+                                        `${itemData.promotionQuantity} for R${formatMoney(
+                                          itemData.promotionBundlePrice
+                                        )}`}
+                                    </LoyaltyBadge>
+
+                                    {hasLoyaltySaving && (
+                                      <LoyaltyBadge
+                                        retailer={store.retailer}
+                                        strong
+                                      >
+                                        Save R
+                                        {formatMoney(itemData.loyaltySavings)}
+                                      </LoyaltyBadge>
+                                    )}
+                                  </div>
+                                )}
+
+                              {/* LOYALTY FIXED PRICE */}
+                              {itemData.loyaltyApplied &&
+                                itemData.promotionMechanic === "FIXED_PRICE" && (
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <LoyaltyBadge retailer={store.retailer}>
+                                      {loyalty.name} R
+                                      {formatMoney(
+                                        itemData.loyaltyPrice ??
+                                        itemData.unitPrice
+                                      )}
+                                    </LoyaltyBadge>
+
+                                    {hasLoyaltySaving && (
+                                      <LoyaltyBadge
+                                        retailer={store.retailer}
+                                        strong
+                                      >
+                                        Save R
+                                        {formatMoney(itemData.loyaltySavings)}
+                                      </LoyaltyBadge>
+                                    )}
+                                  </div>
+                                )}
+
+                              {/* UNKNOWN LOYALTY MECHANIC */}
+                              {itemData.loyaltyApplied &&
+                                ![
+                                  "MULTIBUY",
+                                  "FIXED_PRICE",
+                                ].includes(itemData.promotionMechanic) && (
+                                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                                    <LoyaltyBadge retailer={store.retailer}>
+                                      {loyalty.name}
+                                      {itemData.promotionMessage
+                                        ? `: ${itemData.promotionMessage}`
+                                        : ""}
+                                    </LoyaltyBadge>
+
+                                    {hasLoyaltySaving && (
+                                      <LoyaltyBadge
+                                        retailer={store.retailer}
+                                        strong
+                                      >
+                                        Save R
+                                        {formatMoney(itemData.loyaltySavings)}
+                                      </LoyaltyBadge>
+                                    )}
+                                  </div>
+                                )}
+
+                              {/* STANDARD PROMOTION */}
+                              {!itemData.loyaltyApplied &&
+                                itemData.promotionalSavings > 0 && (
+                                  <span className="inline-flex items-center mt-2 bg-[#E9FFF4] text-[#168B55] text-xs font-semibold rounded-full px-2.5 py-1">
+                                    Save R
+                                    {formatMoney(
+                                      itemData.promotionalSavings
+                                    )}
+                                  </span>
+                                )}
+                            </div>
+
+                            {/* LINE TOTAL */}
+                            <div className="text-right flex-shrink-0">
+                              <p className="font-bold text-[#0B2E1E]">
+                                R{formatMoney(itemData.lineTotal)}
+                              </p>
+
+                              {itemData.loyaltyApplied ? (
+                                <p
+                                  className="text-[10px] font-bold uppercase tracking-wide mt-1"
+                                  style={{
+                                    color: loyalty.color,
+                                  }}
+                                >
+                                  {loyalty.name} price
+                                </p>
+                              ) : (
+                                item.priceSource && (
+                                  <p className="text-[10px] uppercase tracking-wide text-gray-400 mt-1">
+                                    {item.priceSource} price
+                                  </p>
+                                )
+                              )}
+                            </div>
+                          </div>
+
+                          {/* MULTIBUY EXPLANATION */}
+                          {itemData.loyaltyApplied &&
+                            itemData.promotionMechanic === "MULTIBUY" &&
+                            itemData.qualifyingBundles > 0 && (
+                              <p className="text-xs text-gray-400 mt-2">
+                                {itemData.qualifyingBundles}{" "}
+                                {itemData.qualifyingBundles === 1
+                                  ? "qualifying bundle"
+                                  : "qualifying bundles"}
+                                {itemData.remainingQuantity > 0
+                                  ? ` + ${itemData.remainingQuantity} at normal price`
+                                  : ""}
+                              </p>
+                            )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="bg-white rounded-2xl border border-gray-100 p-6 text-center">
             <p className="text-sm text-gray-500">
-              No store allocations were
-              returned.
+              No store allocations were returned.
             </p>
           </div>
         )}
@@ -1114,8 +980,6 @@ function GrossaryPlusResults({
 
       {/* ================================= */}
       {/* CONVENIENCE OPTION */}
-      {/* Only when every requested item    */}
-      {/* was matched at that store.        */}
       {/* ================================= */}
       {convenienceIsComplete && (
         <section className="bg-[#F2F4F3] rounded-2xl p-5">
@@ -1127,19 +991,12 @@ function GrossaryPlusResults({
 
               <p className="font-bold text-[#0B2E1E] mt-2">
                 Shop at only{" "}
-                {
-                  cheapestSingleStore
-                    .retailer
-                }
+                {cheapestSingleStore.retailer}
               </p>
 
-              {cheapestSingleStore
-                .storeName && (
+              {cheapestSingleStore.storeName && (
                 <p className="text-xs text-gray-500 mt-1">
-                  {
-                    cheapestSingleStore
-                      .storeName
-                  }
+                  {cheapestSingleStore.storeName}
                 </p>
               )}
             </div>
@@ -1150,10 +1007,7 @@ function GrossaryPlusResults({
               </p>
 
               <p className="text-xl font-bold text-[#0B2E1E] whitespace-nowrap mt-0.5">
-                R{formatMoney(
-                  cheapestSingleStore
-                    .total
-                )}
+                R{formatMoney(cheapestSingleStore.total)}
               </p>
             </div>
           </div>
@@ -1163,37 +1017,25 @@ function GrossaryPlusResults({
             list at one store.
           </p>
 
-          {/* ================================= */}
           {/* SPLIT SAVINGS */}
-          {/* ================================= */}
           {splitSavings > 0 && (
             <div className="mt-4 pt-4 border-t border-gray-200">
               <p className="text-xs text-gray-500">
-                Grossary&apos;s recommended
-                split saves you{" "}
-                <span className="font-bold text-[#1EC677]">
-                  R{formatMoney(
-                    splitSavings
-                  )}
+                Using convenience option saves you{" "}
+                <span className="font-bold text-[#c6291e]">
+                  R{formatMoney(splitSavings)}
                 </span>
-                {" "}more compared with shopping
-                at one store.
+                {" "}less compared to best option.
               </p>
             </div>
           )}
 
-          {/* ================================= */}
           {/* USE CONVENIENCE OPTION */}
-          {/* ================================= */}
           <button
             type="button"
             onClick={() =>
               onSelectPlan(
-                Number(
-                  cheapestSingleStore
-                    ?.total ||
-                  0
-                ),
+                Number(cheapestSingleStore?.total || 0),
                 convenienceSavings
               )
             }
@@ -1212,80 +1054,72 @@ function GrossaryPlusResults({
       {/* ================================= */}
       {!complete &&
         unmatchedItems.length > 0 && (
-        <section className="border border-orange-100 bg-orange-50 rounded-2xl p-5">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-orange-100 flex items-center justify-center flex-shrink-0 font-bold text-orange-700">
-              !
-            </div>
-
-            <div className="min-w-0">
-              <p className="font-bold text-[#0B2E1E]">
-                Some items couldn&apos;t be
-                compared
-              </p>
-
-              <p className="text-sm text-gray-600 mt-1">
-                We couldn&apos;t confidently
-                find prices for{" "}
-                {unmatchedItems.length}{" "}
-                {unmatchedItems.length === 1
-                  ? "item"
-                  : "items"}
-                . These items are not included
-                in the estimated basket total.
-              </p>
-
-              <div className="mt-4 space-y-2">
-                {unmatchedItems.map(
-                  (
-                    unmatchedItem,
-                    index
-                  ) => {
-                    const requestedItem =
-                      unmatchedItem
-                        ?.requestedItem ||
-                      unmatchedItem ||
-                      {};
-
-                    const name =
-                      requestedItem
-                        ?.item_name ||
-                      unmatchedItem
-                        ?.itemName ||
-                      unmatchedItem
-                        ?.name ||
-                      "Item";
-
-                    return (
-                      <div
-                        key={
-                          requestedItem
-                            ?.id ||
-                          `${name}-${index}`
-                        }
-                        className="flex items-center justify-between gap-3 rounded-xl bg-white/70 px-3 py-2.5"
-                      >
-                        <p className="text-sm font-medium text-[#0B2E1E]">
-                          {name}
-                        </p>
-
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-orange-700 bg-orange-100 rounded-full px-2 py-1 flex-shrink-0">
-                          Not compared
-                        </span>
-                      </div>
-                    );
-                  }
-                )}
+          <section className="border border-orange-100 bg-orange-50 rounded-2xl p-5">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-orange-100 flex items-center justify-center flex-shrink-0 font-bold text-orange-700">
+                !
               </div>
 
-              <p className="text-xs text-gray-500 mt-3">
-                You can still add these items
-                to your trolley when you shop.
-              </p>
+              <div className="min-w-0">
+                <p className="font-bold text-[#0B2E1E]">
+                  Some items couldn&apos;t be
+                  compared
+                </p>
+
+                <p className="text-sm text-gray-600 mt-1">
+                  We couldn&apos;t confidently
+                  find prices for{" "}
+                  {unmatchedItems.length}{" "}
+                  {unmatchedItems.length === 1
+                    ? "item"
+                    : "items"}
+                  . These items are not included
+                  in the estimated basket total.
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  {unmatchedItems.map(
+                    (unmatchedItem, index) => {
+                      const requestedItem =
+                        unmatchedItem?.requestedItem ||
+                        unmatchedItem ||
+                        {};
+
+                      const name =
+                        requestedItem?.item_name ||
+                        unmatchedItem?.itemName ||
+                        unmatchedItem?.name ||
+                        "Item";
+
+                      return (
+                        <div
+                          key={
+                            requestedItem?.id ||
+                            `${name}-${index}`
+                          }
+                          className="flex items-center justify-between gap-3 rounded-xl bg-white/70 px-3 py-2.5"
+                        >
+                          <p className="text-sm font-medium text-[#0B2E1E]">
+                            {name}
+                          </p>
+
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-orange-700 bg-orange-100 rounded-full px-2 py-1 flex-shrink-0">
+                            Not compared
+                          </span>
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+
+                <p className="text-xs text-gray-500 mt-3">
+                  You can still add these items
+                  to your trolley when you shop.
+                </p>
+              </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        )}
     </div>
   );
 }

@@ -87,7 +87,7 @@ export const ERROR_COPY = {
   },
   NO_SHARED_LOCATION: {
     title: "No stores found near you",
-    body: "We couldn't find a shopping location with both Checkers and Pick n Pay close to you.",
+    body: "We couldn't find a shopping location where at least 2 of these stores Checkers, Pick n Pay & Spar are close enough to each other and you.",
   },
   INVALID_SHARED_LOCATION: {
     title: "Store data is incomplete",

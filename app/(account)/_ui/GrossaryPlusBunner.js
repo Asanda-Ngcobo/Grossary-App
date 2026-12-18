@@ -127,16 +127,15 @@ function GrossaryPlusBunner({
 
 useScreenWakeLock(optimizing);
 
-  function compactGrossaryPlusItem(item) {
+  
+function compactGrossaryPlusItem(item) {
   if (!item) return null;
 
   const requestedItem = item.requestedItem;
-
   const product = item.product;
 
   return {
     matched: item.matched,
-
     itemId: item.itemId,
 
     requestedItem: requestedItem
@@ -151,23 +150,59 @@ useScreenWakeLock(optimizing);
     storeId: item.storeId,
     storeName: item.storeName,
     branchName: item.branchName,
+
+    // Price fields
     unitPrice: item.unitPrice,
+    price: item.price,
+    normalUnitPrice: item.normalUnitPrice,
+    normalTotal: item.normalTotal,
+    normalPrice: item.normalPrice,
+    regularPrice: item.regularPrice,
+
+    // Loyalty fields
+    loyaltyPrice: item.loyaltyPrice,
+    rewardsPrice: item.rewardsPrice,
+    loyaltySavings: item.loyaltySavings,
+    loyaltyApplied: item.loyaltyApplied,
+    requiresLoyaltyCard: item.requiresLoyaltyCard,
+
+    // Promotion fields
+    promotionMessage: item.promotionMessage,
+    promotionType: item.promotionType,
+    promotionMechanic: item.promotionMechanic,
+    promotionBundlePrice: item.promotionBundlePrice,
+    promotionalSavings: item.promotionalSavings,
+
     productName: item.productName,
+    imageUrl: item.imageUrl,
 
     product: product
       ? {
           storeId: product.storeId,
           storeName: product.storeName,
           branchName: product.branchName,
+
           price: product.price,
+          unitPrice: product.unitPrice,
+          normalUnitPrice: product.normalUnitPrice,
+          normalPrice: product.normalPrice,
+          regularPrice: product.regularPrice,
+
+          loyaltyPrice: product.loyaltyPrice,
+          rewardsPrice: product.rewardsPrice,
+
           productName: product.productName,
-          imageUrl: product.imageUrl || null,
-         promotionMessage: product?.promotionMessage || null,
-         loyaltyPrice: product?.loyaltyPrice || null,
+          imageUrl:
+            product.imageUrl ||
+            product.image_url ||
+            null,
+
+          promotionMessage: product.promotionMessage,
         }
       : null,
   };
 }
+
   function compactGrossaryPlusResult(results) {
   const data = results?.result || results;
   const optimization = data?.optimization;
@@ -272,7 +307,7 @@ async function handleSelectPlan(basketTotal, savings) {
     toast.success(
       "Grossary+ shopping plan added to your list.",
       {
-        duration: 5000,
+        duration: 4000,
         style: {
           background: "#0B2E1E",
           color: "#fff",
@@ -288,7 +323,7 @@ async function handleSelectPlan(basketTotal, savings) {
     toast.error(
       error.message || "We couldn't update your list.",
       {
-        duration: 5000,
+        duration: 4000,
         style: {
           background: "#0B2E1E",
           color: "#fff",

@@ -1,89 +1,82 @@
-// const {
-//   getCheckersBasket,
-// } = require(
-//   "./getCheckersBasket"
-// );
 
 const {
   getReefCheckersBasket,
-} = require(
-  "./getReefCheckersBasket"
-);
+} = require("./getReefCheckersBasket");
+
 const {
   getPnpBasket,
-} = require(
-  "./getPnpBasket"
-);
+} = require("./getPnpBasket");
+
+const {
+  getSparBasket,
+} = require("./getSparBasket");
 
 
 /*
  * ------------------------------------------------
- * Find retailer result for a requested item
+ * Retailer configuration
  * ------------------------------------------------
  */
 
-function findBasketItem(
-  basket,
-  item
-) {
+const RETAILERS = {
+  checkers: {
+    key: "checkers",
+    name: "Checkers",
+    outputKey: "checkers",
+  },
+
+  pnp: {
+    key: "pnp",
+    name: "Pick n Pay",
+    outputKey: "pnp",
+  },
+
+  spar: {
+    key: "spar",
+    name: "SPAR",
+    outputKey: "spar",
+  },
+};
+
+
+/*
+ * ------------------------------------------------
+ * Find a retailer's result for a requested item
+ * ------------------------------------------------
+ */
+
+function findBasketItem(basket, item) {
+  if (!Array.isArray(basket?.items)) {
+    return null;
+  }
 
   return basket.items.find(
     basketItem =>
-      basketItem
-        .requestedItem
-        ?.id === item.id
-  );
+      basketItem?.requestedItem?.id === item.id
+  ) || null;
 }
 
 
 /*
  * ------------------------------------------------
- * Determine whether a retailer result can
- * actually be used by the optimizer
+ * Determine whether a result is usable
  * ------------------------------------------------
  */
 
-function isUsableResult(
-  result
-) {
-
-  if (!result) {
+function isUsableResult(result) {
+  if (!result || !result.matched) {
     return false;
   }
 
+  const price = Number(result.unitPrice);
 
-  if (!result.matched) {
+  if (!Number.isFinite(price) || price < 0) {
     return false;
   }
 
-
-  if (
-    !Number.isFinite(
-      Number(
-        result.unitPrice
-      )
-    )
-  ) {
-
+  if (result.product?.inStock === false) {
     return false;
   }
-
-
-  /*
-   * Explicitly out-of-stock products
-   * cannot be selected.
-   *
-   * null = stock unknown.
-   */
-
-  if (
-    result.product?.inStock ===
-    false
-  ) {
-
-    return false;
-  }
-
 
   return true;
 }
@@ -91,379 +84,128 @@ function isUsableResult(
 
 /*
  * ------------------------------------------------
- * Choose cheapest retailer for one item
+ * Choose the cheapest result from available
+ * retailers for one item
  * ------------------------------------------------
  */
 
-function chooseBestItemOption(
-  item,
-  checkersResult,
-  pnpResult
-) {
-
-  const checkersUsable =
-    isUsableResult(
-      checkersResult
+function chooseBestItemOption(item, retailerResults) {
+  const usable = retailerResults
+    .filter(entry => isUsableResult(entry.result))
+    .sort(
+      (a, b) =>
+        Number(a.result.unitPrice) -
+        Number(b.result.unitPrice)
     );
 
-
-  const pnpUsable =
-    isUsableResult(
-      pnpResult
-    );
-
-
-  /*
-   * Neither retailer has a usable match.
-   */
-
-  if (
-    !checkersUsable &&
-    !pnpUsable
-  ) {
-
-    return {
-
-      requestedItem:
-        item,
-
-      matched:
-        false,
-
-      retailer:
-        null,
-
-      storeId:
-        null,
-
-      product:
-        null,
-
-      quantity:
-        Number(
-          item.item_quantity
-        ) || 1,
-
-      unitPrice:
-        null,
-
-      lineTotal:
-        null,
-
-      promotionalSavings:
-        0,
-
-      loyaltySavings:
-        0,
-
-      checkers:
-        checkersResult ||
-        null,
-
-      pnp:
-        pnpResult ||
-        null,
-
+  if (usable.length === 0) {
+    const output = {
+      requestedItem: item,
+      matched: false,
+      retailer: null,
+      selectedRetailer: null,
+      storeId: null,
+      product: null,
+      quantity: Number(item.item_quantity) || 1,
+      unitPrice: null,
+      lineTotal: null,
+      promotionalSavings: 0,
+      loyaltySavings: 0,
     };
+
+    for (const entry of retailerResults) {
+      output[entry.key] = entry.result || null;
+    }
+
+    return output;
   }
 
+  const selected = usable[0];
 
-  /*
-   * Only Checkers has the item.
-   */
-
-  if (
-    checkersUsable &&
-    !pnpUsable
-  ) {
-
-    return {
-
-      ...checkersResult,
-
-      selectedRetailer:
-        "Checkers",
-
-      checkers:
-        checkersResult,
-
-      pnp:
-        pnpResult ||
-        null,
-
-    };
-  }
-
-
-  /*
-   * Only PnP has the item.
-   */
-
-  if (
-    !checkersUsable &&
-    pnpUsable
-  ) {
-
-    return {
-
-      ...pnpResult,
-
-      selectedRetailer:
-        "Pick n Pay",
-
-      checkers:
-        checkersResult ||
-        null,
-
-      pnp:
-        pnpResult,
-
-    };
-  }
-
-
-  /*
-   * Both retailers have the item.
-   *
-   * Compare the effective unit price
-   * returned by the basket provider.
-   */
-
-  const checkersPrice =
-    Number(
-      checkersResult.unitPrice
-    );
-
-
-  const pnpPrice =
-    Number(
-      pnpResult.unitPrice
-    );
-
-
-  if (
-    checkersPrice <
-    pnpPrice
-  ) {
-
-    return {
-
-      ...checkersResult,
-
-      selectedRetailer:
-        "Checkers",
-
-      checkers:
-        checkersResult,
-
-      pnp:
-        pnpResult,
-
-    };
-  }
-
-
-  if (
-    pnpPrice <
-    checkersPrice
-  ) {
-
-    return {
-
-      ...pnpResult,
-
-      selectedRetailer:
-        "Pick n Pay",
-
-      checkers:
-        checkersResult,
-
-      pnp:
-        pnpResult,
-
-    };
-  }
-
-
-  /*
-   * Equal price.
-   *
-   * Keep Checkers as deterministic
-   * tie-breaker for now.
-   */
-
-  return {
-
-    ...checkersResult,
-
-    selectedRetailer:
-      "Checkers",
-
-    priceTie:
-      true,
-
-    checkers:
-      checkersResult,
-
-    pnp:
-      pnpResult,
-
+  const output = {
+    ...selected.result,
+    selectedRetailer: selected.name,
   };
+
+  for (const entry of retailerResults) {
+    output[entry.key] = entry.result || null;
+  }
+
+  if (
+    usable.length > 1 &&
+    Number(usable[0].result.unitPrice) ===
+      Number(usable[1].result.unitPrice)
+  ) {
+    output.priceTie = true;
+  }
+
+  return output;
 }
 
 
 /*
  * ------------------------------------------------
- * Build retailer allocation
+ * Build allocation for a retailer
  * ------------------------------------------------
  */
 
-function buildRetailerAllocation(
-  optimizedItems,
-  retailer
-) {
+function buildRetailerAllocation(optimizedItems, retailer) {
+  const items = optimizedItems.filter(
+    item =>
+      item.matched &&
+      item.selectedRetailer === retailer
+  );
 
-  const items =
-    optimizedItems.filter(
-      item =>
-        item.matched &&
-        item.selectedRetailer ===
-          retailer
-    );
+  const total = items.reduce(
+    (sum, item) => sum + (Number(item.lineTotal) || 0),
+    0
+  );
 
+  const promotionalSavings = items.reduce(
+    (sum, item) =>
+      sum + (Number(item.promotionalSavings) || 0),
+    0
+  );
 
-  const total =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item.lineTotal
-          ) || 0
-        ),
-      0
-    );
-
-
-  const promotionalSavings =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .promotionalSavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const loyaltySavings =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .loyaltySavings
-          ) || 0
-        ),
-      0
-    );
-
+  const loyaltySavings = items.reduce(
+    (sum, item) =>
+      sum + (Number(item.loyaltySavings) || 0),
+    0
+  );
 
   return {
-
     retailer,
-
     items,
-
-    itemCount:
-      items.length,
-
-    total:
-      Number(
-        total.toFixed(2)
-      ),
-
-    promotionalSavings:
-      Number(
-        promotionalSavings
-          .toFixed(2)
-      ),
-
-    loyaltySavings:
-      Number(
-        loyaltySavings
-          .toFixed(2)
-      ),
-
+    itemCount: items.length,
+    total: Number(total.toFixed(2)),
+    promotionalSavings: Number(
+      promotionalSavings.toFixed(2)
+    ),
+    loyaltySavings: Number(
+      loyaltySavings.toFixed(2)
+    ),
   };
 }
 
 
 /*
  * ------------------------------------------------
- * Get all usable matched items from one
- * retailer basket.
+ * Get usable matched items from a basket
  * ------------------------------------------------
  */
 
-function getUsableBasketItems(
-  basket
-) {
-
-  if (
-    !Array.isArray(
-      basket?.items
-    )
-  ) {
-
+function getUsableBasketItems(basket) {
+  if (!Array.isArray(basket?.items)) {
     return [];
   }
 
-
-  return basket.items.filter(
-    item =>
-      isUsableResult(
-        item
-      )
-  );
+  return basket.items.filter(isUsableResult);
 }
 
 
 /*
  * ------------------------------------------------
  * Build a single-store option
- * ------------------------------------------------
- *
- * IMPORTANT:
- *
- * We no longer discard a retailer simply
- * because some requested products could
- * not be matched.
- *
- * A retailer can therefore produce:
- *
- * complete = true
- *
- * OR
- *
- * complete = false
- *
- * The partial option contains only products
- * that were confidently matched at that
- * retailer.
  * ------------------------------------------------
  */
 
@@ -472,260 +214,106 @@ function getSingleStoreOption(
   store,
   totalRequestedItems
 ) {
+  const matchedItems = getUsableBasketItems(basket);
 
-  const matchedItems =
-    getUsableBasketItems(
-      basket
-    );
-
-
-  if (
-    matchedItems.length ===
-    0
-  ) {
-
+  if (matchedItems.length === 0) {
     return {
-
-      retailer:
-        basket?.retailer ||
-        null,
-
-      storeId:
-        store?.storeId ||
-        null,
-
-      storeName:
-        store?.storeName ||
-        null,
-
-      complete:
-        false,
-
-      partial:
-        true,
-
-      matchedCount:
-        0,
-
-      unmatchedCount:
-        totalRequestedItems,
-
-      coverage:
-        0,
-
-      total:
-        null,
-
-      promotionalSavings:
-        0,
-
-      loyaltySavings:
-        0,
-
-      items:
-        [],
-
+      retailer: basket?.retailer || null,
+      storeId: store?.storeId || null,
+      storeName: store?.storeName || null,
+      complete: false,
+      partial: true,
+      matchedCount: 0,
+      unmatchedCount: totalRequestedItems,
+      coverage: 0,
+      total: null,
+      promotionalSavings: 0,
+      loyaltySavings: 0,
+      items: [],
     };
   }
 
+  const total = matchedItems.reduce(
+    (sum, item) => sum + (Number(item.lineTotal) || 0),
+    0
+  );
 
-  const total =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item.lineTotal
-          ) || 0
-        ),
-      0
-    );
+  const promotionalSavings = matchedItems.reduce(
+    (sum, item) =>
+      sum + (Number(item.promotionalSavings) || 0),
+    0
+  );
 
+  const loyaltySavings = matchedItems.reduce(
+    (sum, item) =>
+      sum + (Number(item.loyaltySavings) || 0),
+    0
+  );
 
-  const promotionalSavings =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .promotionalSavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const loyaltySavings =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .loyaltySavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const matchedCount =
-    matchedItems.length;
-
-
-  const unmatchedCount =
-    Math.max(
-      0,
-      totalRequestedItems -
-      matchedCount
-    );
-
-
-  const complete =
-    unmatchedCount ===
-    0;
-
-
-  const coverage =
-    totalRequestedItems > 0
-      ? matchedCount /
-        totalRequestedItems
-      : 0;
-
+  const matchedCount = matchedItems.length;
+  const unmatchedCount = Math.max(
+    0,
+    totalRequestedItems - matchedCount
+  );
 
   return {
-
-    retailer:
-      basket.retailer,
-
-    storeId:
-      store.storeId,
-
-    storeName:
-      store.storeName,
-
-    complete,
-
-    partial:
-      !complete,
-
+    retailer: basket.retailer,
+    storeId: store.storeId,
+    storeName: store.storeName,
+    complete: unmatchedCount === 0,
+    partial: unmatchedCount !== 0,
     matchedCount,
-
     unmatchedCount,
-
     coverage:
-      Number(
-        coverage.toFixed(4)
-      ),
-
-    total:
-      Number(
-        total.toFixed(2)
-      ),
-
-    promotionalSavings:
-      Number(
-        promotionalSavings
-          .toFixed(2)
-      ),
-
-    loyaltySavings:
-      Number(
-        loyaltySavings
-          .toFixed(2)
-      ),
-
-    items:
-      matchedItems,
-
+      totalRequestedItems > 0
+        ? Number(
+            (matchedCount / totalRequestedItems).toFixed(4)
+          )
+        : 0,
+    total: Number(total.toFixed(2)),
+    promotionalSavings: Number(
+      promotionalSavings.toFixed(2)
+    ),
+    loyaltySavings: Number(loyaltySavings.toFixed(2)),
+    items: matchedItems,
   };
 }
 
 
 /*
  * ------------------------------------------------
- * Find items matched at BOTH retailers
- * ------------------------------------------------
- *
- * This gives us a fair comparison when
- * neither store can supply the complete
- * requested list.
- *
- * We don't want to compare:
- *
- * Checkers: 4 items = R200
- *
- * against:
- *
- * PnP: 7 items = R350
- *
- * because those are different baskets.
+ * Find requested item IDs matched by a basket
  * ------------------------------------------------
  */
 
-function getCommonMatchedItemIds(
-  checkersBasket,
-  pnpBasket
-) {
-
-  const checkersIds =
-    new Set(
-      getUsableBasketItems(
-        checkersBasket
-      )
-        .map(
-          item =>
-            item
-              ?.requestedItem
-              ?.id
-        )
-        .filter(Boolean)
-    );
-
-
-  const pnpIds =
-    new Set(
-      getUsableBasketItems(
-        pnpBasket
-      )
-        .map(
-          item =>
-            item
-              ?.requestedItem
-              ?.id
-        )
-        .filter(Boolean)
-    );
-
-
+function getMatchedItemIds(basket) {
   return new Set(
-    [
-      ...checkersIds,
-    ].filter(
-      id =>
-        pnpIds.has(id)
-    )
+    getUsableBasketItems(basket)
+      .map(item => item?.requestedItem?.id)
+      .filter(Boolean)
   );
 }
 
 
 /*
  * ------------------------------------------------
- * Build fair partial single-store option
+ * Find common matched products between two baskets
  * ------------------------------------------------
- *
- * Uses the SAME requested items at both
- * retailers.
+ */
+
+function getCommonMatchedItemIds(basketA, basketB) {
+  const idsA = getMatchedItemIds(basketA);
+  const idsB = getMatchedItemIds(basketB);
+
+  return new Set(
+    [...idsA].filter(id => idsB.has(id))
+  );
+}
+
+
+/*
+ * ------------------------------------------------
+ * Build a fair partial single-store option
  * ------------------------------------------------
  */
 
@@ -735,200 +323,373 @@ function getComparablePartialOption(
   commonMatchedIds,
   totalRequestedItems
 ) {
+  const items = getUsableBasketItems(basket).filter(
+    item =>
+      commonMatchedIds.has(
+        item?.requestedItem?.id
+      )
+  );
 
-  const items =
-    getUsableBasketItems(
-      basket
-    ).filter(
-      item =>
-        commonMatchedIds.has(
-          item
-            ?.requestedItem
-            ?.id
-        )
-    );
-
-
-  if (
-    items.length ===
-    0
-  ) {
-
+  if (items.length === 0) {
     return null;
   }
 
+  const total = items.reduce(
+    (sum, item) => sum + (Number(item.lineTotal) || 0),
+    0
+  );
 
-  const total =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item.lineTotal
-          ) || 0
-        ),
-      0
-    );
+  const promotionalSavings = items.reduce(
+    (sum, item) =>
+      sum + (Number(item.promotionalSavings) || 0),
+    0
+  );
 
+  const loyaltySavings = items.reduce(
+    (sum, item) =>
+      sum + (Number(item.loyaltySavings) || 0),
+    0
+  );
 
-  const promotionalSavings =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .promotionalSavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const loyaltySavings =
-    items.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .loyaltySavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const matchedCount =
-    items.length;
-
+  const matchedCount = items.length;
 
   return {
-
-    retailer:
-      basket.retailer,
-
-    storeId:
-      store.storeId,
-
-    storeName:
-      store.storeName,
-
-    complete:
-      matchedCount ===
-      totalRequestedItems,
-
-    partial:
-      matchedCount !==
-      totalRequestedItems,
-
+    retailer: basket.retailer,
+    storeId: store.storeId,
+    storeName: store.storeName,
+    complete: matchedCount === totalRequestedItems,
+    partial: matchedCount !== totalRequestedItems,
     matchedCount,
-
-    unmatchedCount:
-      Math.max(
-        0,
-        totalRequestedItems -
-        matchedCount
-      ),
-
+    unmatchedCount: Math.max(
+      0,
+      totalRequestedItems - matchedCount
+    ),
     coverage:
       totalRequestedItems > 0
         ? Number(
-            (
-              matchedCount /
-              totalRequestedItems
-            ).toFixed(4)
+            (matchedCount / totalRequestedItems).toFixed(4)
           )
         : 0,
-
-    total:
-      Number(
-        total.toFixed(2)
-      ),
-
-    promotionalSavings:
-      Number(
-        promotionalSavings
-          .toFixed(2)
-      ),
-
-    loyaltySavings:
-      Number(
-        loyaltySavings
-          .toFixed(2)
-      ),
-
+    total: Number(total.toFixed(2)),
+    promotionalSavings: Number(
+      promotionalSavings.toFixed(2)
+    ),
+    loyaltySavings: Number(
+      loyaltySavings.toFixed(2)
+    ),
     items,
-
   };
 }
 
 
 /*
  * ------------------------------------------------
- * Pick cheapest option
+ * Get cheapest valid option
  * ------------------------------------------------
  */
 
-function getCheapestOption(
-  options
-) {
+function getCheapestOption(options) {
+  const validOptions = options.filter(
+    option =>
+      option &&
+      Number.isFinite(Number(option.total))
+  );
 
-  const validOptions =
-    options.filter(
-      option =>
-        option &&
-        Number.isFinite(
-          Number(
-            option.total
-          )
-        )
-    );
-
-
-  if (
-    validOptions.length ===
-    0
-  ) {
-
+  if (validOptions.length === 0) {
     return null;
   }
 
+  return validOptions.reduce((cheapest, option) => {
+    if (!cheapest) {
+      return option;
+    }
 
-  return validOptions.reduce(
-    (
-      cheapest,
-      option
-    ) => {
-
-      if (!cheapest) {
-        return option;
-      }
+    return Number(option.total) < Number(cheapest.total)
+      ? option
+      : cheapest;
+  }, null);
+}
 
 
-      return (
-        Number(
-          option.total
-        ) <
-        Number(
-          cheapest.total
-        )
-      )
-        ? option
-        : cheapest;
+/*
+ * ------------------------------------------------
+ * Generate every possible two-retailer combination
+ * ------------------------------------------------
+ */
 
-    },
-    null
+function getRetailerPairs(retailerKeys) {
+  const pairs = [];
+
+  for (let i = 0; i < retailerKeys.length; i++) {
+    for (let j = i + 1; j < retailerKeys.length; j++) {
+      pairs.push([
+        retailerKeys[i],
+        retailerKeys[j],
+      ]);
+    }
+  }
+
+  return pairs;
+}
+
+
+/*
+ * ------------------------------------------------
+ * Build a comparison for one retailer pair
+ * ------------------------------------------------
+ */
+
+function buildPairOption(
+  retailerA,
+  retailerB,
+  baskets,
+  stores,
+  items
+) {
+  const basketA = baskets[retailerA];
+  const basketB = baskets[retailerB];
+
+  const commonMatchedIds = getCommonMatchedItemIds(
+    basketA,
+    basketB
   );
+
+  if (commonMatchedIds.size === 0) {
+    return null;
+  }
+
+  const pairItems = items.map(item => {
+    const resultA = findBasketItem(basketA, item);
+    const resultB = findBasketItem(basketB, item);
+
+    return chooseBestItemOption(item, [
+      {
+        key: retailerA,
+        name: RETAILERS[retailerA].name,
+        result: resultA,
+      },
+      {
+        key: retailerB,
+        name: RETAILERS[retailerB].name,
+        result: resultB,
+      },
+    ]);
+  });
+
+  const matchedItems = pairItems.filter(
+    item => item.matched
+  );
+
+  const unmatchedItems = pairItems.filter(
+    item => !item.matched
+  );
+
+  const total = matchedItems.reduce(
+    (sum, item) => sum + (Number(item.lineTotal) || 0),
+    0
+  );
+
+  const allocations = {
+    [retailerA]: buildRetailerAllocation(
+      pairItems,
+      RETAILERS[retailerA].name
+    ),
+    [retailerB]: buildRetailerAllocation(
+      pairItems,
+      RETAILERS[retailerB].name
+    ),
+  };
+
+  const matchedCount = matchedItems.length;
+
+  return {
+    retailers: [
+      RETAILERS[retailerA].name,
+      RETAILERS[retailerB].name,
+    ],
+
+    retailerKeys: [retailerA, retailerB],
+
+    complete: unmatchedItems.length === 0,
+    partial: unmatchedItems.length > 0,
+
+    matchedCount,
+    unmatchedCount: unmatchedItems.length,
+
+    coverage:
+      items.length > 0
+        ? Number((matchedCount / items.length).toFixed(4))
+        : 0,
+
+    total: Number(total.toFixed(2)),
+
+    items: pairItems,
+    unmatchedItems,
+    allocations,
+
+    stores: {
+      [retailerA]: stores[retailerA],
+      [retailerB]: stores[retailerB],
+    },
+  };
+}
+
+
+/*
+ * ------------------------------------------------
+ * Select the best retailer pair
+ *
+ * Priority:
+ * 1. Complete basket
+ * 2. Highest product coverage
+ * 3. Lowest total
+ * ------------------------------------------------
+ */
+
+function chooseBestPair(options) {
+  const validOptions = options.filter(
+    option =>
+      option &&
+      Number.isFinite(Number(option.total)) &&
+      option.matchedCount > 0
+  );
+
+  if (validOptions.length === 0) {
+    return null;
+  }
+
+  return validOptions.sort((a, b) => {
+    if (a.complete !== b.complete) {
+      return a.complete ? -1 : 1;
+    }
+
+    if (a.coverage !== b.coverage) {
+      return b.coverage - a.coverage;
+    }
+
+    return a.total - b.total;
+  })[0];
+}
+
+
+/*
+ * ------------------------------------------------
+ * Retailer basket requests
+ *
+ * Each retailer is isolated.
+ * A 503 from one retailer does not stop others.
+ * ------------------------------------------------
+ */
+
+async function fetchRetailerBasket(
+  retailerKey,
+  items,
+  store,
+  latitude,
+  longitude
+) {
+  switch (retailerKey) {
+    case "checkers":
+      return getReefCheckersBasket(items, {
+        latitude,
+        longitude,
+        useLoyaltyPricing: true,
+        useSupabaseCache: false,
+      });
+
+    case "pnp":
+      return getPnpBasket(items, {
+        storeId: store.storeId,
+      });
+
+    case "spar":
+      return getSparBasket(items, {
+        storeId: store.storeId,
+        latitude,
+        longitude,
+        useLoyaltyPricing: true,
+      });
+
+    default:
+      throw new Error(
+        `Unsupported retailer: ${retailerKey}`
+      );
+  }
+}
+
+
+/*
+ * ------------------------------------------------
+ * Fetch all retailer baskets independently
+ * ------------------------------------------------
+ */
+
+async function fetchAvailableBaskets({
+  items,
+  location,
+  latitude,
+  longitude,
+}) {
+  const retailerKeys = Object.keys(RETAILERS).filter(
+    key => location?.[key]?.storeId
+  );
+
+  if (retailerKeys.length === 0) {
+    throw new Error(
+      "No supported retailer stores were supplied."
+    );
+  }
+
+  const settledResults = await Promise.allSettled(
+    retailerKeys.map(key =>
+      fetchRetailerBasket(
+        key,
+        items,
+        location[key],
+        latitude,
+        longitude
+      )
+    )
+  );
+
+  const baskets = {};
+  const retailerErrors = {};
+
+  settledResults.forEach((result, index) => {
+    const key = retailerKeys[index];
+
+    if (result.status === "fulfilled") {
+      baskets[key] = result.value;
+      return;
+    }
+
+    const error = result.reason;
+
+    retailerErrors[key] = {
+      retailer: RETAILERS[key].name,
+      message: error?.message || "Retailer request failed",
+      status:
+        error?.status ||
+        error?.statusCode ||
+        error?.response?.status ||
+        null,
+    };
+
+    console.warn(
+      `[Grossary Plus] ${RETAILERS[key].name} unavailable:`,
+      retailerErrors[key]
+    );
+  });
+
+  const availableRetailers = retailerKeys.filter(
+    key => baskets[key]
+  );
+
+  return {
+    baskets,
+    retailerErrors,
+    availableRetailers,
+  };
 }
 
 
@@ -944,371 +705,271 @@ async function optimizeShoppingLocation({
   latitude,
   longitude,
 }) {
-
-  if (
-    !Array.isArray(items) ||
-    items.length === 0
-  ) {
-
+  if (!Array.isArray(items) || items.length === 0) {
     throw new Error(
       "Grossary Plus requires at least one item."
     );
   }
 
-
-  if (
-    !location?.checkers?.storeId
-  ) {
-
+  if (!location || typeof location !== "object") {
     throw new Error(
-      "Checkers storeId is required."
+      "A shopping location is required."
     );
   }
-
-
-  if (
-    !location?.pnp?.storeId
-  ) {
-
-    throw new Error(
-      "PnP storeId is required."
-    );
-  }
-
 
   /*
    * ------------------------------------------------
-   * Price the same list at both stores
+   * Price each available retailer independently
    * ------------------------------------------------
-   *
-   * Keep sequential for now because both
-   * providers currently have Parse limits.
    */
 
-const checkersBasket = await getReefCheckersBasket(
-  items,
-  {
+  const {
+    baskets,
+    retailerErrors,
+    availableRetailers,
+  } = await fetchAvailableBaskets({
+    items,
+    location,
     latitude,
     longitude,
-    useLoyaltyPricing: true,
-    useSupabaseCache: false,
-  }
-);
+  });
 
-
-  const pnpBasket =
-    await getPnpBasket(
-      items,
-      {
-        storeId:
-          location
-            .pnp
-            .storeId,
-      }
+  if (availableRetailers.length === 0) {
+    throw new Error(
+      "All retailer price requests failed. Please try again."
     );
-
+  }
 
   /*
    * ------------------------------------------------
-   * Optimize item by item
+   * Build all two-retailer combinations
+   * ------------------------------------------------
+   *
+   * 2 retailers = 1 combination
+   * 3 retailers = 3 combinations
+   *
+   * Each pair is compared independently.
+   */
+
+  const retailerPairs = getRetailerPairs(
+    availableRetailers
+  );
+
+  const pairOptions = retailerPairs.map(pair =>
+    buildPairOption(
+      pair[0],
+      pair[1],
+      baskets,
+      location,
+      items
+    )
+  );
+
+  const bestPair = chooseBestPair(pairOptions);
+
+  /*
+   * ------------------------------------------------
+   * Build single-store alternatives
    * ------------------------------------------------
    */
 
-  const optimizedItems =
-    items.map(
-      item => {
+  const singleStoreOptions = {};
 
-        const checkersResult =
-          findBasketItem(
-            checkersBasket,
-            item
-          );
+  for (const key of availableRetailers) {
+    singleStoreOptions[key] = getSingleStoreOption(
+      baskets[key],
+      location[key],
+      items.length
+    );
+  }
 
+  const cheapestComplete = getCheapestOption(
+    Object.values(singleStoreOptions).filter(
+      option => option?.complete
+    )
+  );
 
-        const pnpResult =
-          findBasketItem(
-            pnpBasket,
-            item
-          );
+  /*
+   * ------------------------------------------------
+   * Best partial single-store alternative
+   * ------------------------------------------------
+   */
 
+  const partialOptions = {};
 
-        return chooseBestItemOption(
-          item,
-          checkersResult,
-          pnpResult
+  for (let i = 0; i < availableRetailers.length; i++) {
+    for (
+      let j = i + 1;
+      j < availableRetailers.length;
+      j++
+    ) {
+      const keyA = availableRetailers[i];
+      const keyB = availableRetailers[j];
+
+      const commonIds = getCommonMatchedItemIds(
+        baskets[keyA],
+        baskets[keyB]
+      );
+
+      partialOptions[keyA] =
+        getComparablePartialOption(
+          baskets[keyA],
+          location[keyA],
+          commonIds,
+          items.length
         );
 
-      }
-    );
+      partialOptions[keyB] =
+        getComparablePartialOption(
+          baskets[keyB],
+          location[keyB],
+          commonIds,
+          items.length
+        );
+    }
+  }
 
-
-  const unmatchedItems =
-    optimizedItems.filter(
-      item =>
-        !item.matched
-    );
-
-
-  const matchedItems =
-    optimizedItems.filter(
-      item =>
-        item.matched
-    );
-
+  const cheapestPartial = getCheapestOption(
+    Object.values(partialOptions)
+  );
 
   /*
    * ------------------------------------------------
-   * Split allocation
+   * Single-store convenience fallback
    * ------------------------------------------------
-   */
-
-  const checkersAllocation =
-    buildRetailerAllocation(
-      optimizedItems,
-      "Checkers"
-    );
-
-
-  const pnpAllocation =
-    buildRetailerAllocation(
-      optimizedItems,
-      "Pick n Pay"
-    );
-
-
-  const optimizedTotal =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item.lineTotal
-          ) || 0
-        ),
-      0
-    );
-
-
-  const promotionalSavings =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .promotionalSavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  const loyaltySavings =
-    matchedItems.reduce(
-      (
-        sum,
-        item
-      ) =>
-        sum +
-        (
-          Number(
-            item
-              .loyaltySavings
-          ) || 0
-        ),
-      0
-    );
-
-
-  /*
-   * ------------------------------------------------
-   * Full single-store alternatives
-   * ------------------------------------------------
-   *
-   * These now contain useful information
-   * even when the retailer only matched
-   * part of the list.
-   */
-
-  const checkersOnly =
-    getSingleStoreOption(
-      checkersBasket,
-      location.checkers,
-      items.length
-    );
-
-
-  const pnpOnly =
-    getSingleStoreOption(
-      pnpBasket,
-      location.pnp,
-      items.length
-    );
-
-
-  /*
-   * ------------------------------------------------
-   * Complete single-store option
-   * ------------------------------------------------
-   */
-
-  const cheapestComplete =
-    getCheapestOption(
-      [
-        checkersOnly?.complete
-          ? checkersOnly
-          : null,
-
-        pnpOnly?.complete
-          ? pnpOnly
-          : null,
-      ]
-    );
-
-
-  /*
-   * ------------------------------------------------
-   * Partial single-store option
-   * ------------------------------------------------
-   *
-   * IMPORTANT:
-   *
-   * Compare exactly the same products at
-   * Checkers and PnP.
-   */
-
-  const commonMatchedIds =
-    getCommonMatchedItemIds(
-      checkersBasket,
-      pnpBasket
-    );
-
-
-  const checkersPartial =
-    getComparablePartialOption(
-      checkersBasket,
-      location.checkers,
-      commonMatchedIds,
-      items.length
-    );
-
-
-  const pnpPartial =
-    getComparablePartialOption(
-      pnpBasket,
-      location.pnp,
-      commonMatchedIds,
-      items.length
-    );
-
-
-  const cheapestPartial =
-    getCheapestOption(
-      [
-        checkersPartial,
-        pnpPartial,
-      ]
-    );
-
-
-  /*
-   * ------------------------------------------------
-   * Convenience option
-   * ------------------------------------------------
-   *
-   * Priority:
-   *
-   * 1. Complete single-store basket
-   *
-   * 2. Fair partial single-store basket
    */
 
   const convenienceOption =
-    cheapestComplete ||
-    cheapestPartial;
-
+    cheapestComplete || cheapestPartial;
 
   /*
-   * Keep `cheapest` for compatibility with
-   * the existing frontend/select-plan API.
+   * ------------------------------------------------
+   * Select the optimized option
+   * ------------------------------------------------
    *
-   * This means the frontend can immediately
-   * show a convenience option even when
-   * products are unmatched.
+   * Prefer a valid two-retailer comparison.
+   * If only one retailer is available, use
+   * its single-store option.
    */
 
-  const cheapestSingleStore =
-    convenienceOption;
+  let optimizedItems = [];
+  let unmatchedItems = [];
+  let optimizedTotal = 0;
+  let promotionalSavings = 0;
+  let loyaltySavings = 0;
+  let storesUsed = 0;
+  let selectedPair = null;
 
+  if (bestPair) {
+    selectedPair = bestPair;
 
-  /*
-   * ------------------------------------------------
-   * Is optimized result complete?
-   * ------------------------------------------------
-   */
+    optimizedItems = bestPair.items;
+    unmatchedItems = bestPair.unmatchedItems;
 
-  const complete =
-    unmatchedItems.length ===
-    0;
+    optimizedTotal = bestPair.total;
 
+    storesUsed = Object.values(
+      bestPair.allocations
+    ).filter(
+      allocation => allocation.itemCount > 0
+    ).length;
+
+    promotionalSavings = optimizedItems.reduce(
+      (sum, item) =>
+        sum + (Number(item.promotionalSavings) || 0),
+      0
+    );
+
+    loyaltySavings = optimizedItems.reduce(
+      (sum, item) =>
+        sum + (Number(item.loyaltySavings) || 0),
+      0
+    );
+  } else {
+    /*
+     * Only one retailer returned a basket.
+     */
+
+    const availableKey = availableRetailers[0];
+    const basket = baskets[availableKey];
+
+    optimizedItems = items.map(item =>
+      chooseBestItemOption(item, [
+        {
+          key: availableKey,
+          name: RETAILERS[availableKey].name,
+          result: findBasketItem(basket, item),
+        },
+      ])
+    );
+
+    unmatchedItems = optimizedItems.filter(
+      item => !item.matched
+    );
+
+    optimizedTotal = optimizedItems.reduce(
+      (sum, item) =>
+        sum + (Number(item.lineTotal) || 0),
+      0
+    );
+
+    promotionalSavings = optimizedItems.reduce(
+      (sum, item) =>
+        sum + (Number(item.promotionalSavings) || 0),
+      0
+    );
+
+    loyaltySavings = optimizedItems.reduce(
+      (sum, item) =>
+        sum + (Number(item.loyaltySavings) || 0),
+      0
+    );
+
+    storesUsed = optimizedItems.some(
+      item => item.matched
+    ) ? 1 : 0;
+  }
+
+  const matchedItems = optimizedItems.filter(
+    item => item.matched
+  );
+
+  const complete = unmatchedItems.length === 0;
 
   /*
    * ------------------------------------------------
    * Combination savings
    * ------------------------------------------------
-   *
-   * For a complete basket, compare against
-   * the complete convenience option.
-   *
-   * For an incomplete basket we deliberately
-   * do NOT compare optimizedTotal against a
-   * partial convenience basket because they
-   * may represent different item subsets.
    */
 
-  let combinationSavings =
-    null;
-
+  let combinationSavings = null;
 
   if (
     complete &&
-    cheapestComplete
+    cheapestComplete &&
+    bestPair
   ) {
-
-    combinationSavings =
-      Math.max(
-        0,
-
-        Number(
-          cheapestComplete.total
-        ) -
-        optimizedTotal
-      );
+    combinationSavings = Math.max(
+      0,
+      Number(cheapestComplete.total) -
+      optimizedTotal
+    );
   }
-
 
   /*
    * ------------------------------------------------
-   * Number of retailers actually needed
+   * Build retailer allocations
    * ------------------------------------------------
    */
 
-  const storesUsed =
-    [
-      checkersAllocation,
-      pnpAllocation,
-    ].filter(
-      allocation =>
-        allocation.itemCount >
-        0
-    ).length;
+  const allocations = {};
 
+  for (const key of availableRetailers) {
+    allocations[key] = buildRetailerAllocation(
+      optimizedItems,
+      RETAILERS[key].name
+    );
+  }
 
   /*
    * ------------------------------------------------
@@ -1317,178 +978,107 @@ const checkersBasket = await getReefCheckersBasket(
    */
 
   return {
-
     location: {
+      name: location.name || null,
+      distanceKm: location.distanceKm ?? null,
 
-      name:
-        location.name ||
-        null,
-
-      distanceKm:
-        location.distanceKm ??
-        null,
-
-      checkers:
-        location.checkers,
-
-      pnp:
-        location.pnp,
-
+      checkers: location.checkers || null,
+      pnp: location.pnp || null,
+      spar: location.spar || null,
     },
-
 
     complete,
 
-
-    itemCount:
-      items.length,
-
-
-    matchedCount:
-      matchedItems.length,
-
-
-    unmatchedCount:
-      unmatchedItems.length,
-
+    itemCount: items.length,
+    matchedCount: matchedItems.length,
+    unmatchedCount: unmatchedItems.length,
 
     optimized: {
+      total: Number(optimizedTotal.toFixed(2)),
 
-      total:
-        Number(
-          optimizedTotal.toFixed(2)
-        ),
+      promotionalSavings: Number(
+        promotionalSavings.toFixed(2)
+      ),
 
-      promotionalSavings:
-        Number(
-          promotionalSavings
-            .toFixed(2)
-        ),
-
-      loyaltySavings:
-        Number(
-          loyaltySavings
-            .toFixed(2)
-        ),
+      loyaltySavings: Number(
+        loyaltySavings.toFixed(2)
+      ),
 
       storesUsed,
 
-      items:
-        optimizedItems,
+      retailersCompared: availableRetailers.map(
+        key => RETAILERS[key].name
+      ),
 
-      allocations: {
+      selectedPair: selectedPair?.retailers || null,
 
-        checkers:
-          checkersAllocation,
+      items: optimizedItems,
 
-        pnp:
-          pnpAllocation,
-
-      },
-
+      allocations,
     },
 
+    /*
+     * Every pair evaluated by the optimizer.
+     */
+
+    pairComparisons: pairOptions,
+
+    /*
+     * Single-store alternatives.
+     */
 
     singleStoreOptions: {
-
-      /*
-       * Retailer-specific options.
-       *
-       * These may be complete or partial.
-       */
-
-      checkers:
-        checkersOnly,
-
-      pnp:
-        pnpOnly,
-
-
-      /*
-       * Cheapest complete basket.
-       *
-       * null when neither retailer has
-       * every requested item.
-       */
+      ...singleStoreOptions,
 
       cheapestComplete,
 
-
-      /*
-       * Fair partial comparison.
-       */
-
-      partial: {
-
-        checkers:
-          checkersPartial,
-
-        pnp:
-          pnpPartial,
-
-      },
-
+      partial: partialOptions,
 
       cheapestPartial,
 
-
-      /*
-       * Backwards-compatible convenience
-       * option.
-       *
-       * Complete is preferred.
-       * Partial is fallback.
-       */
-
-      cheapest:
-        cheapestSingleStore,
-
+      cheapest: convenienceOption,
     },
 
-
     combinationSavings:
-      combinationSavings !==
-      null
-        ? Number(
-            combinationSavings
-              .toFixed(2)
-          )
+      combinationSavings !== null
+        ? Number(combinationSavings.toFixed(2))
         : null,
-
 
     unmatchedItems,
 
+    /*
+     * Retailers that failed are reported,
+     * but do not invalidate successful results.
+     */
+
+    retailerErrors,
+
+    availableRetailers: availableRetailers.map(
+      key => RETAILERS[key].name
+    ),
 
     /*
      * Keep raw baskets during development.
      */
 
-    baskets: {
-
-      checkers:
-        checkersBasket,
-
-      pnp:
-        pnpBasket,
-
-    },
-
+    baskets,
   };
 }
 
 
 module.exports = {
-
   optimizeShoppingLocation,
 
   chooseBestItemOption,
-
   buildRetailerAllocation,
-
   isUsableResult,
 
   getSingleStoreOption,
-
   getComparablePartialOption,
 
+  getRetailerPairs,
+  buildPairOption,
+  chooseBestPair,
+
+  fetchAvailableBaskets,
 };

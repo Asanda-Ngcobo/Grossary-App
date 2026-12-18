@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from "next/navigation";
 import HandleCategories from './add-price/HandleCategories';
 import Link from 'next/link';
@@ -47,10 +47,6 @@ const MoneyFont = Quicksand({
   display: 'swap',
 });
 
-// IMPORTANT: set this to the background colour of your page/layout.
-// The fixed header strip uses it so scrolling cards disappear cleanly behind the header.
-const PAGE_BG = "#F4F7F5";
-
 export default function PageClient({ listId, list_name,
   list_budget, listitems, groupedItems, profile, lists, savings, plan }) {
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -65,27 +61,6 @@ export default function PageClient({ listId, list_name,
   const [confirmPlus, setConfirmPlus] = useState(false);
   const [plusError, setPlusError] = useState(null);
   const router = useRouter();
-
-  // Fixed header: measure its height so the content below can start right underneath it
-  const headerRef = useRef(null);
-  const [headerHeight, setHeaderHeight] = useState(200);
-
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
-
-    const update = () => setHeaderHeight(el.offsetHeight);
-    update();
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", update);
-      return () => window.removeEventListener("resize", update);
-    }
-
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   //Parse Price
   function HandleParseprice(itemId) {
@@ -394,19 +369,13 @@ export default function PageClient({ listId, list_name,
 
   return (
     <div>
-      {/* Fixed Header: stays pinned, list content scrolls underneath it */}
-      <div
-        ref={headerRef}
-        className="fixed top-0 inset-x-0 z-30 pb-2"
-        style={{
-          backgroundColor: PAGE_BG,
-          paddingTop: "max(1rem, env(safe-area-inset-top))",
-        }}
-      >
-        {/* Header Card */}
-        <div className="w-[90%] mx-[5%] sm:w-[80%] sm:mx-[10%]
-         md:w-[80%] md:mx-[10%] lg:w-[60%] lg:mx-[20%] bg-white
-         text-black rounded-md shadow-lg px-4 py-4">
+      {/* Header Card (scrolls with the page) */}
+      <div className="pt-4 pb-6">
+        <div
+          className="relative w-[90%] mx-[5%] sm:w-[80%] sm:mx-[10%]
+           md:w-[80%] md:mx-[10%] lg:w-[60%] lg:mx-[20%] bg-white
+           text-black rounded-md shadow-lg px-4 py-4"
+        >
           <div className="flex items-center justify-between mb-4">
 
             <Link
@@ -456,18 +425,23 @@ export default function PageClient({ listId, list_name,
               />
             </div>
           </div>
-        </div>
 
-        {/* Soft fade so items blend out under the header instead of cutting off */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 top-full h-4"
-          style={{ background: `linear-gradient(to bottom, ${PAGE_BG}, transparent)` }}
-        />
+          {/* Add items button: sits on the header card, overlapping its bottom-right corner */}
+          <button
+            type="button"
+            onClick={HandleShowForm}
+            aria-label="Add items"
+            className="absolute -bottom-4 right-2 h-10 w-10 rounded-full bg-[#0B2E1E]
+              text-white text-2xl flex items-center justify-center shadow-lg
+              active:scale-95 transition-all cursor-pointer"
+          >
+            +
+          </button>
+        </div>
       </div>
 
-      {/* Scrolling content: padded by the header height so it starts right below it */}
-      <div style={{ paddingTop: headerHeight + 16 }} className="pb-32">
+      {/* Scrolling content */}
+      <div className="pb-32">
         {listitems.length === 0 ?
           <div className='flex justify-center text-[#0B2E1E] font-bold text-2xl  w-[80%] mx-auto items-center mt-10'>
           </div> : ''}
@@ -637,27 +611,27 @@ export default function PageClient({ listId, list_name,
                                             {item.recommended_product_name || "Recommended product"}
                                           </p>
 
-                                          <p className="shrink-0 text-lg font-bold text-[#0B2E1E]">
-                                            {Number.isFinite(Number(item.recommended_price))
-                                              ? `R${Number(item.recommended_price).toFixed(2)}`
+                                          <p className={`shrink-0 ${item.loyalty_price ? "line-through": ""} text-sm font-bold text-[#0B2E1E]`}>
+                                            {Number.isFinite(Number(item.normal_price))
+                                              ? `R${Number(item.normal_price).toFixed(2)}`
                                               : "Price unavailable"}
                                           </p>
 
-                                          {item.promotion_message && <p
+                                          {item.loyalty_price && <p
                                             className="
                                               inline-flex
                                               items-center
                                               mt-2
                                               bg-[#E9FFF4]
                                               text-[#168B55]
-                                              text-xs
+                                              text-md
                                               font-semibold
                                               rounded-full
                                               px-2.5
                                               py-1
                                             "
                                           >
-                                            {item.promotion_message}
+                                            Now R{item.loyalty_price}
                                           </p>}
 
                                           <p className='flex gap-1'>
@@ -870,57 +844,42 @@ export default function PageClient({ listId, list_name,
 
       /> : ''}
 
-      <div className="fixed bottom-1 left-1/2 -translate-x-1/2 z-20 w-[90%] max-w-lg">
-        <div className="flex items-center gap-3">
-
-          {/* Add More Items */}
+      {/* Floating Grossary Plus button (bottom-right) */}
+      {itemsLength !== 0 && (
+        <div className="fixed bottom-6 right-4 z-20">
           <button
             type="button"
-            onClick={HandleShowForm}
-            className="flex-1 h-12 rounded-full bg-white border border-[#0B2E1E]/20
-              text-[#0B2E1E] font-semibold text-sm shadow-lg
-              hover:bg-gray-50 active:scale-95 transition-all cursor-pointer"
+            onClick={HandleConfirmPlusForm}
+            disabled={isOptimizing}
+            className=" bg-[#0B2E1E]
+            text-white
+
+            rounded-full
+            font-semibold
+            text-sm
+            cursor-pointer
+            hover:bg-[#0B2E1E]
+            active:scale-95
+            transition-all
+            disabled:opacity-50
+            disabled:cursor-not-allowed
+            h-15 w-15 flex justify-center items-center
+             active:h-17 active:w-17"
           >
-            + Add More Items
+            {isOptimizing ? (
+              <>
+                <span className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
+                Finding prices...
+              </>
+            ) : (
+              <>
+                <p className='text-2xl'>g
+                  <span className='-mt-1 text-sm absolute text-[#1EC677]'>+</span></p>
+              </>
+            )}
           </button>
-
-          {/* Optimise Grocery List */}
-          {itemsLength !== 0 && (
-            <button
-              type="button"
-              onClick={HandleConfirmPlusForm}
-              disabled={isOptimizing}
-              className=" bg-[#0B2E1E]
-              text-white
-
-              rounded-full
-              font-semibold
-              text-sm
-              cursor-pointer
-              hover:bg-[#0B2E1E]
-              active:scale-95
-              transition-all
-              disabled:opacity-50
-              disabled:cursor-not-allowed
-              h-15 w-15 flex justify-center items-center
-               active:h-17 active:w-17"
-            >
-              {isOptimizing ? (
-                <>
-                  <span className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full" />
-                  Finding prices...
-                </>
-              ) : (
-                <>
-                  <p className='text-2xl'>g
-                    <span className='-mt-1 text-sm absolute text-[#1EC677]'>+</span></p>
-                </>
-              )}
-            </button>
-          )}
-
         </div>
-      </div>
+      )}
 
       {GrossaryPlusRun && (
         <GrossaryPlusBunner

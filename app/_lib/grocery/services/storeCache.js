@@ -54,6 +54,8 @@ function isStoreCacheFresh(
 
 function cacheRowToStore(store) {
   return {
+    id: store.id,
+
     storeId: store.store_id,
     retailer: store.retailer,
     providerStoreId: store.provider_store_id,
@@ -78,12 +80,15 @@ function cacheRowToStore(store) {
         : null,
 
     source: store.source,
+    providerMetadata: store.provider_metadata || null,
     lastUpdated: store.last_updated,
   };
 }
 
 /*
- * Normalize ReefAPI stores
+ * Normalize existing ReefAPI stores
+ *
+ * Retained for compatibility with existing integrations.
  */
 
 function normalizeReefStores(reefStores = []) {
@@ -117,6 +122,7 @@ function normalizeReefStores(reefStores = []) {
         latitude: store.latitude,
         longitude: store.longitude,
         source: "reef_api",
+        raw: store,
       };
     });
 }
@@ -257,6 +263,11 @@ async function getFreshCachedStoresNearby({
 
 /*
  * Save / update stores
+ *
+ * Supports:
+ * - Checkers
+ * - PnP
+ * - SPAR / ReefAPI
  */
 
 async function saveStoresToCache({
@@ -271,6 +282,7 @@ async function saveStoresToCache({
     console.warn(
       "No stores supplied to saveStoresToCache."
     );
+
     return [];
   }
 
@@ -279,16 +291,37 @@ async function saveStoresToCache({
   const rows = stores
     .map(store => {
       const providerStoreId =
-        store.providerStoreId ?? store.store_id;
+        store.providerStoreId ??
+        store.store_code ??
+        store.store_id ??
+        null;
+
+      /*
+       * SPAR uses store_code as its provider ID.
+       * Keep existing Checkers/PnP identifiers intact.
+       */
 
       const storeId =
-        store.storeId ?? store.pos_site_code;
+        store.storeId ??
+        store.pos_site_code ??
+        (retailer === "SPAR"
+          ? providerStoreId
+          : null);
 
       const storeName =
-        store.storeName ?? store.name;
+        store.storeName ??
+        store.name ??
+        null;
 
       const storeType =
-        store.storeType ?? store.brand;
+        store.storeType ??
+        store.store_type ??
+        store.brand ??
+        null;
+
+      /*
+       * Support both object and string addresses.
+       */
 
       let address = {};
 
@@ -297,21 +330,21 @@ async function saveStoresToCache({
         store.address !== null
       ) {
         address = store.address;
-      } else if (typeof store.address === "string") {
+      } else if (
+        typeof store.address === "string"
+      ) {
         const parts = store.address
           .split(",")
           .map(part => part.trim());
 
         address = {
           street: parts[0] || null,
-          suburb:
-            parts.length > 2
-              ? parts[parts.length - 2]
-              : null,
-          city:
-            parts.length > 1
-              ? parts[parts.length - 1]
-              : null,
+          suburb: parts.length > 2
+            ? parts[parts.length - 2]
+            : null,
+          city: parts.length > 1
+            ? parts[parts.length - 1]
+            : null,
         };
       }
 
@@ -331,16 +364,29 @@ async function saveStoresToCache({
             ? String(storeId)
             : null,
 
-        store_name: storeName || null,
-        store_type: storeType || null,
+        store_name: storeName,
+        store_type: storeType,
 
-        street: address.street || store.street || null,
-        suburb: address.suburb || store.suburb || null,
-        city: address.city || store.city || null,
+        street:
+          address.street ||
+          store.street ||
+          null,
+
+        suburb:
+          address.suburb ||
+          store.suburb ||
+          null,
+
+        city:
+          address.city ||
+          store.city ||
+          null,
 
         postal_code:
           address.postalCode ||
+          address.postal_code ||
           store.postalCode ||
+          store.postal_code ||
           null,
 
         latitude: Number.isFinite(latitude)
@@ -351,23 +397,34 @@ async function saveStoresToCache({
           ? longitude
           : null,
 
-        source: store.source || "reef_api",
+        source:
+          store.source ||
+          (retailer === "SPAR"
+            ? "reef_api_spar"
+            : "reef_api"),
+
+        /*
+         * Preserve the original provider response.
+         */
+
+        provider_metadata:
+          store.providerMetadata ||
+          store.raw ||
+          null,
+
         last_updated: now,
       };
     })
-    .filter(row => row.provider_store_id);
+    .filter(row =>
+      row.provider_store_id &&
+      row.store_name &&
+      row.latitude !== null &&
+      row.longitude !== null
+    );
 
   if (rows.length === 0) {
     throw new Error(
-      "No valid stores found. Check that ReefAPI returns store_id."
-    );
-  }
-
-  const invalidRows = rows.filter(row => !row.city);
-
-  if (invalidRows.length > 0) {
-    throw new Error(
-      `${invalidRows.length} store(s) are missing a city.`
+      "No valid stores found. Check provider store IDs and coordinates."
     );
   }
 

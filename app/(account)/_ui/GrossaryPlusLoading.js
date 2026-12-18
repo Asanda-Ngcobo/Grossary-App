@@ -41,6 +41,16 @@ const steps = [
       "🛍️",
   },
 
+    {
+    title:
+      "Checking Spar prices",
+
+    description:
+      "Looking for the same items at Spar.",
+
+    emoji:
+      "🛍️",
+  },
   {
     title:
       "Comparing your basket",
@@ -124,7 +134,7 @@ function GrossaryPlusLoading() {
             );
 
           },
-          5000
+          2000
         );
 
 

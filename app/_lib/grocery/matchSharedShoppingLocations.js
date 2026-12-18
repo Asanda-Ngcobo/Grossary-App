@@ -1,190 +1,193 @@
+
 const {
   calculateDistanceKm,
-} = require(
-  "./utils/distance"
-);
+} = require("./utils/distance");
 
+const MAX_SHARED_DISTANCE_KM = 1;
 
-const GENERIC_WORDS =
-  new Set([
-    "checkers",
-    "pick",
-    "pay",
-    "pnp",
-    "hyper",
-    "super",
-    "family",
-    "local",
-    "foods",
-    "fx",
-    "the",
-    "shopping",
-    "centre",
-    "center",
-    "mall",
-    "road",
-    "rd",
-    "shop",
-  ]);
+/**
+ * Supports common coordinate field names:
+ * latitude / longitude
+ * lat / lng
+ * lat / lon
+ */
+function getCoordinates(store) {
+  const latitude = Number(
+    store.latitude ?? store.lat
+  );
 
+  const longitude = Number(
+    store.longitude ?? store.lng ?? store.lon
+  );
 
-function normalizeText(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return null;
+  }
+
+  return { latitude, longitude };
 }
 
-
-function getMeaningfulWords(value) {
-  return normalizeText(value)
-    .split(" ")
-    .filter(
-      word =>
-        word.length >= 3 &&
-        !GENERIC_WORDS.has(word)
-    );
+function createStoreEntry(store, retailer) {
+  return {
+    ...store,
+    retailer,
+  };
 }
 
+function getStoreDistance(storeA, storeB) {
+  const coordinatesA = getCoordinates(storeA);
+  const coordinatesB = getCoordinates(storeB);
 
-function getCheckersSearchText(store) {
-  return [
-    store.storeName,
-    store.location,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  if (!coordinatesA || !coordinatesB) {
+    return null;
+  }
+
+  const distance = calculateDistanceKm(
+    coordinatesA.latitude,
+    coordinatesA.longitude,
+    coordinatesB.latitude,
+    coordinatesB.longitude
+  );
+
+  return Number.isFinite(distance) ? distance : null;
 }
 
-
-function getPnpSearchText(store) {
-  return [
-    store.storeName,
-    store.street,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-
-function hasSharedLocationWord(
-  checkers,
-  pnp
-) {
-  const checkersWords =
-    new Set(
-      getMeaningfulWords(
-        getCheckersSearchText(
-          checkers
-        )
-      )
-    );
-
-
-  const pnpWords =
-    getMeaningfulWords(
-      getPnpSearchText(
-        pnp
-      )
-    );
-
-
-  return pnpWords.some(
-    word =>
-      checkersWords.has(word)
+function getStoreIdentity(store, retailer) {
+  return (
+    store.providerStoreId ||
+    store.storeId ||
+    store.id ||
+    `${retailer}:${getCoordinates(store)?.latitude}:${getCoordinates(store)?.longitude}`
   );
 }
 
-
 function matchSharedShoppingLocations(
-  checkersStores,
-  pnpStores,
+  checkersStores = [],
+  pnpStores = [],
+  sparStores = [],
   {
-    maxPairDistanceKm = 0.8,
+    maxPairDistanceKm = MAX_SHARED_DISTANCE_KM,
   } = {}
 ) {
+  const retailerGroups = {
+    checkers: checkersStores.map(store =>
+      createStoreEntry(store, "checkers")
+    ),
+
+    pnp: pnpStores.map(store =>
+      createStoreEntry(store, "pnp")
+    ),
+
+    spar: sparStores.map(store =>
+      createStoreEntry(store, "spar")
+    ),
+  };
+
+  const retailerKeys = Object.keys(retailerGroups);
+
   const matches = [];
+  const seen = new Set();
 
+  // Find qualifying two-retailer combinations.
+  for (let i = 0; i < retailerKeys.length; i++) {
+    for (let j = i + 1; j < retailerKeys.length; j++) {
+      const retailerA = retailerKeys[i];
+      const retailerB = retailerKeys[j];
 
-  for (
-    const checkers
-    of checkersStores
-  ) {
+      for (const storeA of retailerGroups[retailerA]) {
+        for (const storeB of retailerGroups[retailerB]) {
+          const distanceKm = getStoreDistance(
+            storeA,
+            storeB
+          );
 
-    let bestMatch = null;
+          if (
+            distanceKm === null ||
+            distanceKm > maxPairDistanceKm
+          ) {
+            continue;
+          }
 
+          const identity = [
+            `${retailerA}:${getStoreIdentity(storeA, retailerA)}`,
+            `${retailerB}:${getStoreIdentity(storeB, retailerB)}`,
+          ].join("|");
 
-    for (
-      const pnp
-      of pnpStores
-    ) {
+          if (seen.has(identity)) continue;
 
-      const distanceKm =
-        calculateDistanceKm(
-          Number(
-            checkers.latitude
-          ),
-          Number(
-            checkers.longitude
-          ),
-          Number(
-            pnp.latitude
-          ),
-          Number(
-            pnp.longitude
-          )
-        );
+          seen.add(identity);
 
-
-      if (
-        distanceKm >
-        maxPairDistanceKm
-      ) {
-        continue;
+          matches.push({
+            [retailerA]: storeA,
+            [retailerB]: storeB,
+            retailers: [retailerA, retailerB],
+            distanceKm,
+            distanceBetweenStoresKm: distanceKm,
+          });
+        }
       }
-
-
-      if (
-        !hasSharedLocationWord(
-          checkers,
-          pnp
-        )
-      ) {
-        continue;
-      }
-
-
-      if (
-        !bestMatch ||
-        distanceKm <
-        bestMatch.distanceKm
-      ) {
-        bestMatch = {
-          checkers,
-          pnp,
-          distanceKm,
-        };
-      }
-    }
-
-
-    if (bestMatch) {
-      matches.push(
-        bestMatch
-      );
     }
   }
 
+  // Find qualifying three-retailer combinations.
+  for (const checkers of retailerGroups.checkers) {
+    for (const pnp of retailerGroups.pnp) {
+      for (const spar of retailerGroups.spar) {
+        const pairs = [
+          [checkers, pnp],
+          [checkers, spar],
+          [pnp, spar],
+        ];
+
+        const distances = pairs.map(([a, b]) =>
+          getStoreDistance(a, b)
+        );
+
+        // All three stores must be within the threshold
+        // of one another.
+        if (
+          distances.some(
+            distance =>
+              distance === null ||
+              distance > maxPairDistanceKm
+          )
+        ) {
+          continue;
+        }
+
+        const identity = [
+          `checkers:${getStoreIdentity(checkers, "checkers")}`,
+          `pnp:${getStoreIdentity(pnp, "pnp")}`,
+          `spar:${getStoreIdentity(spar, "spar")}`,
+        ].join("|");
+
+        if (seen.has(identity)) continue;
+
+        seen.add(identity);
+
+        matches.push({
+          checkers,
+          pnp,
+          spar,
+          retailers: ["checkers", "pnp", "spar"],
+          distanceKm: Math.max(...distances),
+          distanceBetweenStoresKm: Math.max(...distances),
+        });
+      }
+    }
+  }
 
   return matches.sort(
-    (a, b) =>
-      a.distanceKm -
-      b.distanceKm
+    (a, b) => a.distanceKm - b.distanceKm
   );
 }
-
 
 module.exports = {
   matchSharedShoppingLocations,

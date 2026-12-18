@@ -1,3 +1,4 @@
+
 import {
   NextResponse,
 } from "next/server";
@@ -9,7 +10,7 @@ import {
 
 /*
  * ------------------------------------------------
- * Money helper
+ * Money helpers
  * ------------------------------------------------
  */
 
@@ -19,31 +20,39 @@ function roundMoney(value) {
   );
 }
 
+function getValidMoney(...values) {
+  for (const value of values) {
+    if (
+      value === null ||
+      value === undefined ||
+      value === ""
+    ) {
+      continue;
+    }
+
+    const number = Number(value);
+
+    if (
+      Number.isFinite(number) &&
+      number >= 0
+    ) {
+      return number;
+    }
+  }
+
+  return null;
+}
+
 
 /*
  * ------------------------------------------------
  * Compare monetary totals
  * ------------------------------------------------
- *
- * Protects against floating-point differences:
- *
- * 99.989999999
- *
- * vs
- *
- * 99.99
- * ------------------------------------------------
  */
 
-function totalsMatch(
-  first,
-  second
-) {
-  const a =
-    Number(first);
-
-  const b =
-    Number(second);
+function totalsMatch(first, second) {
+  const a = Number(first);
+  const b = Number(second);
 
   if (
     !Number.isFinite(a) ||
@@ -52,11 +61,7 @@ function totalsMatch(
     return false;
   }
 
-  return (
-    Math.abs(
-      a - b
-    ) < 0.01
-  );
+  return Math.abs(a - b) < 0.01;
 }
 
 
@@ -80,21 +85,15 @@ function getLocationStore(
     return null;
   }
 
-  if (
-    retailer === "Checkers"
-  ) {
-    return (
-      shoppingLocation
-        ?.checkers ||
-      null
-    );
+  if (retailer === "Checkers") {
+    return shoppingLocation?.checkers || null;
   }
 
-  return (
-    shoppingLocation
-      ?.pnp ||
-    null
-  );
+  if (retailer === "SPAR") {
+    return shoppingLocation?.spar || null;
+  }
+
+  return shoppingLocation?.pnp || null;
 }
 
 
@@ -104,49 +103,26 @@ function getLocationStore(
  * ------------------------------------------------
  */
 
+
 function buildRecommendation({
   item,
   retailer = null,
   storeId = null,
   storeName = null,
 }) {
-  if (!item) {
+  if (!item || item.matched === false) {
     return null;
   }
 
-  /*
-   * Explicitly unmatched items must never
-   * receive Grossary+ recommendation fields.
-   */
-
-  if (
-    item.matched === false
-  ) {
-    return null;
-  }
-
-  const requestedItem =
-    item?.requestedItem ||
-    {};
-
-  const product =
-    item?.product ||
-    {};
+  const requestedItem = item?.requestedItem || {};
+  const product = item?.product || {};
 
   const itemId =
     requestedItem?.id ||
     item?.itemId ||
     null;
 
-  if (!itemId) {
-    return null;
-  }
-
-
-  /*
-   * Prefer information attached directly to
-   * the optimized item.
-   */
+  if (!itemId) return null;
 
   const resolvedRetailer =
     item?.selectedRetailer ||
@@ -154,13 +130,11 @@ function buildRecommendation({
     retailer ||
     null;
 
-
   const resolvedStoreId =
     item?.storeId ||
     product?.storeId ||
     storeId ||
     null;
-
 
   const resolvedStoreName =
     item?.storeName ||
@@ -171,42 +145,49 @@ function buildRecommendation({
     resolvedRetailer ||
     null;
 
+  /*
+   * Standard price BEFORE loyalty discounts.
+   */
+  const price = getValidMoney(
+    item?.normalUnitPrice,
+    product?.normalUnitPrice,
+    item?.normalTotal,
+    item?.regularPrice,
+    item?.normalPrice,
+    product?.regularPrice,
+    product?.normalPrice
+  );
 
-  
-const imageUrl =
-  item?.imageUrl ||
-  item?.product?.imageUrl ||
-  item?.product?.image_url ||
-  product?.imageUrl ||
-  product?.image_url ||
-  null;
-
-const loyaltyPrice =
-  item?.loyaltyPrice ??
-   item?.promotionUnitPrice ??
-   item?.product.loyaltyPrice ??
-      item?.product.promotionUnitPrice ??
-  product?.loyaltyPrice ??
-  product?.promotionUnitPrice ??
-  null;
-
-  const promotionMessage = item?.promotionMessage
-   || product?.promotionMessage || item?.product?.promotionMessage ||
-  null;
-
-  const price =
-    Number(
-      item?.unitPrice ??
-      product?.price
-    );
-
-
-  if (
-    !Number.isFinite(price)
-  ) {
+  if (price === null) {
     return null;
   }
 
+  /*
+   * Actual normal / regular price.
+   */
+  const normalPrice = price;
+
+  /*
+   * Loyalty-discounted price.
+   */
+  const loyaltyPrice = getValidMoney(
+    item?.loyaltyPrice,
+    item?.rewardsPrice,
+    item?.unitPrice,
+    product?.loyaltyPrice,
+    product?.rewardsPrice
+  );
+
+  const imageUrl =
+    item?.imageUrl ||
+    product?.imageUrl ||
+    product?.image_url ||
+    null;
+
+  const promotionMessage =
+    item?.promotionMessage ||
+    product?.promotionMessage ||
+    null;
 
   const productName =
     product?.productName ||
@@ -214,20 +195,24 @@ const loyaltyPrice =
     requestedItem?.item_name ||
     null;
 
+  return {
+    itemId,
+    retailer: resolvedRetailer,
+    storeId: resolvedStoreId,
+    storeName: resolvedStoreName,
 
+    price: roundMoney(price),
+    normalPrice: roundMoney(normalPrice),
 
-return {
-  itemId,
-  retailer: resolvedRetailer,
-  storeId: resolvedStoreId,
-  storeName: resolvedStoreName,
-  price: roundMoney(price),
-  productName,
-  imageUrl,
-  promotionMessage,
-  loyaltyPrice,
-};
+    productName,
+    imageUrl,
+    promotionMessage,
 
+    loyaltyPrice:
+      loyaltyPrice !== null
+        ? roundMoney(loyaltyPrice)
+        : null,
+  };
 }
 
 
@@ -243,53 +228,44 @@ function buildBestRecommendations({
 }) {
   const items =
     Array.isArray(
-      optimization
-        ?.optimized
-        ?.items
+      optimization?.optimized?.items
     )
-      ? optimization
-          .optimized
-          .items
+      ? optimization.optimized.items
       : [];
-
 
   return items
     .filter(
-      (item) =>
+      item =>
         item &&
         item.matched !== false
     )
-    .map(
-      (item) => {
-        const retailer =
-          item?.selectedRetailer ||
-          item?.retailer ||
-          null;
+    .map(item => {
+      const retailer =
+        item?.selectedRetailer ||
+        item?.retailer ||
+        null;
 
-        const locationStore =
-          getLocationStore(
-            data,
-            optimization,
-            retailer
-          );
+      const locationStore =
+        getLocationStore(
+          data,
+          optimization,
+          retailer
+        );
 
-        return buildRecommendation({
-          item,
+      return buildRecommendation({
+        item,
+        retailer,
 
-          retailer,
-      
+        storeId:
+          locationStore?.storeId ||
+          null,
 
-          storeId:
-            locationStore?.storeId ||
-            null,
-
-          storeName:
-            locationStore?.storeName ||
-            retailer ||
-            null,
-        });
-      }
-    )
+        storeName:
+          locationStore?.storeName ||
+          retailer ||
+          null,
+      });
+    })
     .filter(Boolean);
 }
 
@@ -299,38 +275,11 @@ function buildBestRecommendations({
  * Build CONVENIENCE OPTION recommendations
  * ------------------------------------------------
  *
- * IMPORTANT:
- *
- * Do NOT rebuild this from:
- *
- * baskets.checkers.matched
- *
- * or
- *
- * baskets.pnp.matched
- *
- *
- * The optimizer now attaches the exact products
- * represented by the convenience total to:
+ * Use the exact products represented by:
  *
  * singleStoreOptions.cheapest.items
  *
- *
- * This matters when the convenience option is
- * partial.
- *
- * Example:
- *
- * User has 10 items.
- *
- * Checkers has 8.
- * PnP has 9.
- * Only 7 are fairly comparable at both stores.
- *
- * The convenience option may therefore represent
- * only those 7 items.
- *
- * We must update ONLY those 7 list_items.
+ * This preserves partial convenience plans.
  * ------------------------------------------------
  */
 
@@ -339,19 +288,15 @@ function buildConvenienceRecommendations({
   data,
 }) {
   const convenience =
-    optimization
-      ?.singleStoreOptions
-      ?.cheapest;
+    optimization?.singleStoreOptions?.cheapest;
 
   if (!convenience) {
     return [];
   }
 
-
   const retailer =
     convenience?.retailer ||
     null;
-
 
   const locationStore =
     getLocationStore(
@@ -360,12 +305,10 @@ function buildConvenienceRecommendations({
       retailer
     );
 
-
   const storeId =
     convenience?.storeId ||
     locationStore?.storeId ||
     null;
-
 
   const storeName =
     convenience?.storeName ||
@@ -374,29 +317,24 @@ function buildConvenienceRecommendations({
     retailer ||
     null;
 
-
   const items =
-    Array.isArray(
-      convenience?.items
-    )
+    Array.isArray(convenience?.items)
       ? convenience.items
       : [];
 
-
   return items
     .filter(
-      (item) =>
+      item =>
         item &&
         item.matched !== false
     )
-    .map(
-      (item) =>
-        buildRecommendation({
-          item,
-          retailer,
-          storeId,
-          storeName,
-        })
+    .map(item =>
+      buildRecommendation({
+        item,
+        retailer,
+        storeId,
+        storeName,
+      })
     )
     .filter(Boolean);
 }
@@ -408,9 +346,7 @@ function buildConvenienceRecommendations({
  * ------------------------------------------------
  */
 
-export async function POST(
-  request
-) {
+export async function POST(request) {
   try {
 
     // =====================================
@@ -422,15 +358,13 @@ export async function POST(
       basketTotal,
       savings,
       result,
-    } =
-      await request.json();
+    } = await request.json();
 
 
     if (!listId) {
       return NextResponse.json(
         {
-          error:
-            "listId is required.",
+          error: "listId is required.",
         },
         {
           status: 400,
@@ -440,21 +374,14 @@ export async function POST(
 
 
     const selectedBasketTotal =
-      Number(
-        basketTotal
-      );
-
+      Number(basketTotal);
 
     const selectedSavings =
-      Number(
-        savings ?? 0
-      );
+      Number(savings ?? 0);
 
 
     if (
-      !Number.isFinite(
-        selectedBasketTotal
-      ) ||
+      !Number.isFinite(selectedBasketTotal) ||
       selectedBasketTotal < 0
     ) {
       return NextResponse.json(
@@ -470,9 +397,7 @@ export async function POST(
 
 
     if (
-      !Number.isFinite(
-        selectedSavings
-      ) ||
+      !Number.isFinite(selectedSavings) ||
       selectedSavings < 0
     ) {
       return NextResponse.json(
@@ -495,31 +420,10 @@ export async function POST(
       result?.result ||
       result;
 
-
     const optimization =
       data?.optimization;
 
-const sample = optimization?.optimized?.items?.[0];
-console.log("select-plan sample item:", {
-  keys: Object.keys(sample || {}),
-  productKeys: Object.keys(sample?.product || {}),
-  imageUrl: sample?.product?.imageUrl,
 
-});
-
-console.log(
-  "loyalty debug:",
-  (optimization?.optimized?.items || []).map((i) => ({
-    name: i.product?.productName,
-    retailer: i.retailer,
-    itemLoyaltyPrice: i.loyaltyPrice,
-    productLoyaltyPrice: i.product?.loyaltyPrice,
-    mechanic: i.product?.promotionMechanic,
-    requiresLoyaltyCard: i.product?.requiresLoyaltyCard,
-    bundlePrice: i.product?.promotionBundlePrice,
-    quantity: i.product?.promotionQuantity,
-  }))
-);
     if (!optimization) {
       return NextResponse.json(
         {
@@ -554,40 +458,15 @@ console.log(
     // DETERMINE SELECTED OPTION
     // =====================================
 
-    /*
-     * The frontend sends the monetary value,
-     * rather than:
-     *
-     * "best"
-     *
-     * or
-     *
-     * "convenience".
-     *
-     * grossary_plus_plan therefore continues
-     * to store the actual selected basket
-     * amount.
-     */
-
-
     const cheapestSingleStore =
-      optimization
-        ?.singleStoreOptions
-        ?.cheapest ||
+      optimization?.singleStoreOptions?.cheapest ||
       null;
 
-
     const optimizedTotal =
-      Number(
-        optimized?.total
-      );
-
+      Number(optimized?.total);
 
     const singleStoreTotal =
-      Number(
-        cheapestSingleStore
-          ?.total
-      );
+      Number(cheapestSingleStore?.total);
 
 
     const selectedBestPlan =
@@ -595,7 +474,6 @@ console.log(
         selectedBasketTotal,
         optimizedTotal
       );
-
 
     const selectedConveniencePlan =
       totalsMatch(
@@ -605,29 +483,16 @@ console.log(
 
 
     /*
-     * If both totals happen to be exactly
-     * equal, the monetary values alone cannot
-     * distinguish which button was clicked.
-     *
-     * We preserve the existing behaviour and
-     * prefer Best Option.
+     * If both totals are identical, prefer
+     * Best Option, preserving existing behaviour.
      */
 
-    let selectedPlan =
-      null;
+    let selectedPlan = null;
 
-
-    if (
-      selectedBestPlan
-    ) {
-      selectedPlan =
-        "best";
-
-    } else if (
-      selectedConveniencePlan
-    ) {
-      selectedPlan =
-        "convenience";
+    if (selectedBestPlan) {
+      selectedPlan = "best";
+    } else if (selectedConveniencePlan) {
+      selectedPlan = "convenience";
     }
 
 
@@ -657,14 +522,9 @@ console.log(
     // BUILD ITEM RECOMMENDATIONS
     // =====================================
 
-    let recommendations =
-      [];
+    let recommendations = [];
 
-
-    if (
-      selectedPlan ===
-      "best"
-    ) {
+    if (selectedPlan === "best") {
       recommendations =
         buildBestRecommendations({
           optimization,
@@ -674,20 +534,10 @@ console.log(
     } else {
 
       /*
-       * Convenience can now be either:
-       *
-       * COMPLETE
-       *
-       * or
-       *
-       * PARTIAL
-       *
-       * Both are valid.
+       * Convenience can be complete or partial.
        */
 
-      if (
-        !cheapestSingleStore
-      ) {
+      if (!cheapestSingleStore) {
         return NextResponse.json(
           {
             error:
@@ -698,7 +548,6 @@ console.log(
           }
         );
       }
-
 
       recommendations =
         buildConvenienceRecommendations({
@@ -713,10 +562,7 @@ console.log(
      * at least one matched item.
      */
 
-    if (
-      recommendations.length ===
-      0
-    ) {
+    if (recommendations.length === 0) {
       return NextResponse.json(
         {
           error:
@@ -742,62 +588,70 @@ console.log(
     // =====================================
 
     /*
-     * IMPORTANT:
-     *
-     * Only items included in the selected
+     * Only products included in the selected
      * plan are updated.
      *
-     * For a partial convenience option this
-     * means excluded products are left alone.
+     * For partial convenience plans, excluded
+     * products remain untouched.
+     *
+     * normal_price stores the regular price.
+     * recommended_price stores the selected
+     * selling price.
      */
 
 
-    let updatedCount =
-      0;
+    let updatedCount = 0;
 
+    for (const recommendation of recommendations) {
 
-    for (
-      const recommendation
-      of recommendations
-    ) {
-      if (
-        !recommendation.itemId
-      ) {
+      if (!recommendation.itemId) {
         continue;
       }
 
 
       const {
         error,
-      } =
-        await supabase
-          .from(
-            "list_items"
-          )
-         
-.update({
-  recommended_retailer: recommendation.retailer,
-  recommended_store_id: recommendation.storeId,
-  recommended_store_name: recommendation.storeName,
-  recommended_price: recommendation.price,
-  recommended_product_name: recommendation.productName,
-  recommendation_source: "grossary_plus",
+      } = await supabase
+        .from("list_items")
+        .update({
+          recommended_retailer:
+            recommendation.retailer,
 
-  // Save the recommended product image
-  image_url: recommendation.imageUrl,
-  promotion_message: recommendation.promotionMessage,
-  loyalty_price: recommendation.loyaltyPrice,
-})
+          recommended_store_id:
+            recommendation.storeId,
 
-          .eq(
-            "id",
-            recommendation
-              .itemId
-          )
-          .eq(
-            "list_id",
-            listId
-          );
+          recommended_store_name:
+            recommendation.storeName,
+
+          recommended_price:
+            recommendation.price,
+
+          normal_price:
+            recommendation.normalPrice,
+
+          recommended_product_name:
+            recommendation.productName,
+
+          recommendation_source:
+            "grossary_plus",
+
+          image_url:
+            recommendation.imageUrl,
+
+          promotion_message:
+            recommendation.promotionMessage,
+
+          loyalty_price:
+            recommendation.loyaltyPrice,
+        })
+        .eq(
+          "id",
+          recommendation.itemId
+        )
+        .eq(
+          "list_id",
+          listId
+        );
 
 
       if (error) {
@@ -805,9 +659,7 @@ console.log(
           "Failed to update Grossary+ item recommendation:",
           {
             listId,
-
             recommendation,
-
             error,
           }
         );
@@ -825,62 +677,35 @@ console.log(
     // =====================================
 
     /*
-     * grossary_plus_plan
+     * grossary_plus_plan stores the selected
+     * basket amount.
      *
-     * stores the actual selected basket
-     * amount.
-     *
-     *
-     * grossary_plus_savings
-     *
-     * stores the actual savings associated
-     * with the selected option.
-     *
-     *
-     * We do NOT store:
-     *
-     * "best"
-     *
-     * or
-     *
-     * "convenience"
-     *
-     * in these numeric columns.
+     * grossary_plus_savings stores the actual
+     * savings associated with the selection.
      */
 
-
     const {
-      data:
-        updatedList,
+      data: updatedList,
+      error: listError,
+    } = await supabase
+      .from("user_lists")
+      .update({
+        grossary_plus_plan:
+          roundMoney(selectedBasketTotal),
 
-      error:
-        listError,
-    } =
-      await supabase
-        .from(
-          "user_lists"
-        )
-        .update({
-          grossary_plus_plan:
-            roundMoney(
-              selectedBasketTotal
-            ),
-
-          grossary_plus_savings:
-            roundMoney(
-              selectedSavings
-            ),
-        })
-        .eq(
-          "id",
-          listId
-        )
-        .select(`
-          id,
-          grossary_plus_plan,
-          grossary_plus_savings
-        `)
-        .single();
+        grossary_plus_savings:
+          roundMoney(selectedSavings),
+      })
+      .eq(
+        "id",
+        listId
+      )
+      .select(`
+        id,
+        grossary_plus_plan,
+        grossary_plus_savings
+      `)
+      .single();
 
 
     if (listError) {
@@ -901,36 +726,26 @@ console.log(
     // =====================================
 
     const selectedOption =
-      selectedPlan ===
-      "convenience"
+      selectedPlan === "convenience"
         ? cheapestSingleStore
         : optimized;
 
 
     const partial =
-      selectedPlan ===
-        "convenience"
+      selectedPlan === "convenience"
         ? (
-            cheapestSingleStore
-              ?.partial ===
-              true ||
-            cheapestSingleStore
-              ?.complete ===
-              false
+            cheapestSingleStore?.partial === true ||
+            cheapestSingleStore?.complete === false
           )
         : (
-            optimization
-              ?.complete ===
-              false
+            optimization?.complete === false
           );
 
 
     const matchedCount =
-      selectedPlan ===
-        "convenience"
+      selectedPlan === "convenience"
         ? Number(
-            cheapestSingleStore
-              ?.matchedCount ??
+            cheapestSingleStore?.matchedCount ??
             recommendations.length
           )
         : recommendations.length;
@@ -940,41 +755,27 @@ console.log(
       Number(
         optimization?.itemCount ??
         (
-          optimization
-            ?.matchedCount != null &&
-          optimization
-            ?.unmatchedCount != null
-            ? Number(
-                optimization
-                  .matchedCount
-              ) +
-              Number(
-                optimization
-                  .unmatchedCount
-              )
+          optimization?.matchedCount != null &&
+          optimization?.unmatchedCount != null
+            ? Number(optimization.matchedCount) +
+              Number(optimization.unmatchedCount)
             : 0
         )
       );
 
 
     const excludedCount =
-      selectedPlan ===
-        "convenience"
+      selectedPlan === "convenience"
         ? Number(
-            cheapestSingleStore
-              ?.unmatchedCount ??
+            cheapestSingleStore?.unmatchedCount ??
             Math.max(
               0,
-              totalItemCount -
-              matchedCount
+              totalItemCount - matchedCount
             )
           )
         : Number(
-            optimization
-              ?.unmatchedCount ??
-            optimization
-              ?.unmatchedItems
-              ?.length ??
+            optimization?.unmatchedCount ??
+            optimization?.unmatchedItems?.length ??
             0
           );
 
@@ -987,9 +788,7 @@ console.log(
       "Grossary Plus plan saved:",
       {
         listId,
-
         selectedPlan,
-
         partial,
 
         basketTotal:
@@ -1002,89 +801,56 @@ console.log(
           recommendations.length,
 
         matchedCount,
-
         excludedCount,
+
+        normalPricesSaved:
+          recommendations.filter(
+            recommendation =>
+              recommendation.normalPrice !== null
+          ).length,
       }
     );
 
 
     return NextResponse.json({
-      success:
-        true,
-
-
-      /*
-       * Useful internally/debugging.
-       *
-       * This string is NOT stored in
-       * grossary_plus_plan.
-       */
+      success: true,
 
       selectedPlan,
 
-
-      /*
-       * Lets the frontend know whether the
-       * selected recommendation represented
-       * the full requested list.
-       */
-
       partial,
 
-
       basketTotal:
-        roundMoney(
-          selectedBasketTotal
-        ),
-
+        roundMoney(selectedBasketTotal),
 
       savings:
-        roundMoney(
-          selectedSavings
-        ),
-
+        roundMoney(selectedSavings),
 
       matchedCount,
 
       excludedCount,
 
-
-      /*
-       * Number of list_items that actually
-       * received Grossary+ recommendations.
-       */
-
       updatedCount,
-
 
       recommendations,
 
-
       selectedOption: {
         retailer:
-          selectedOption
-            ?.retailer ||
+          selectedOption?.retailer ||
           null,
 
         storeId:
-          selectedOption
-            ?.storeId ||
+          selectedOption?.storeId ||
           null,
 
         storeName:
-          selectedOption
-            ?.storeName ||
-          selectedOption
-            ?.branchName ||
+          selectedOption?.storeName ||
+          selectedOption?.branchName ||
           null,
 
-        complete:
-          !partial,
+        complete: !partial,
       },
 
-
-      list:
-        updatedList,
+      list: updatedList,
     });
 
 

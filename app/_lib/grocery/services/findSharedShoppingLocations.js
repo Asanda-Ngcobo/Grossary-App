@@ -1,62 +1,146 @@
+
 const {
   findCheckersStores,
-} = require(
-  "../providers/checkers"
-);
+} = require("../providers/checkers");
 
 const {
   getPnpStores,
-} = require(
-  "../providers/pnp"
-);
+} = require("../providers/pnp");
+
+const {
+  reefSparRequest,
+} = require("../providers/spar");
 
 const {
   normalizeCheckersStores,
-} = require(
-  "../normalizers/checkersStore"
-);
+} = require("../normalizers/checkersStore");
 
 const {
   normalizePnpStores,
-} = require(
-  "../normalizers/pnpStore"
-);
+} = require("../normalizers/pnpStore");
+
+const {
+  normalizeReefSparStores,
+} = require("../normalizers/sparStore");
 
 const {
   filterPnpGroceryStores,
-} = require(
-  "../filters/isPnpGroceryStore"
-);
+} = require("../filters/isPnpGroceryStore");
 
 const {
   calculateDistanceKm,
-} = require(
-  "../utils/distance"
-);
+} = require("../utils/distance");
 
 const {
   reverseGeocode,
-} = require(
-  "../location/reverseGeocode"
-);
+} = require("../location/reverseGeocode");
 
 const {
   matchSharedShoppingLocations,
-} = require(
-  "../matchSharedShoppingLocations"
-);
+} = require("../matchSharedShoppingLocations");
 
 const {
   getFreshCachedStoresNearby,
   saveStoresToCache,
-} = require(
-  "./storeCache"
-);
+} = require("./storeCache");
 
+const MAX_USER_DISTANCE_KM = 5;
 
-const MAX_USER_DISTANCE_KM =
-  15;
+/*
+ * ------------------------------------------------
+ * Validate coordinates
+ * ------------------------------------------------
+ */
 
+function hasValidCoordinates(store) {
+  if (!store) return false;
+
+  const latitude = store.latitude;
+  const longitude = store.longitude;
+
+  return (
+    latitude !== null &&
+    latitude !== undefined &&
+    latitude !== "" &&
+    longitude !== null &&
+    longitude !== undefined &&
+    longitude !== "" &&
+    Number.isFinite(Number(latitude)) &&
+    Number.isFinite(Number(longitude))
+  );
+}
+
+/*
+ * ------------------------------------------------
+ * Add distance from user
+ * ------------------------------------------------
+ */
+
+function addDistanceFromUser(
+  stores,
+  latitude,
+  longitude
+) {
+  return (stores || [])
+    .map(store => {
+      if (!hasValidCoordinates(store)) {
+        return null;
+      }
+
+      const distanceFromUser = calculateDistanceKm(
+        Number(latitude),
+        Number(longitude),
+        Number(store.latitude),
+        Number(store.longitude)
+      );
+
+      if (!Number.isFinite(distanceFromUser)) {
+        return null;
+      }
+
+      return {
+        ...store,
+        distanceFromUser,
+      };
+    })
+    .filter(
+      store =>
+        store &&
+        store.distanceFromUser <= MAX_USER_DISTANCE_KM
+    )
+    .sort(
+      (a, b) =>
+        a.distanceFromUser - b.distanceFromUser
+    );
+}
+
+/*
+ * ------------------------------------------------
+ * Select ONLY the closest branch per retailer
+ * ------------------------------------------------
+ *
+ * This function never returns multiple branches.
+ *
+ * The distance is recalculated using the user's
+ * coordinates rather than trusting provider order.
+ * ------------------------------------------------
+ */
+
+function selectClosestStore(
+  stores,
+  latitude,
+  longitude
+) {
+  const rankedStores = addDistanceFromUser(
+    stores,
+    latitude,
+    longitude
+  );
+
+  return rankedStores.length > 0
+    ? rankedStores[0]
+    : null;
+}
 
 /*
  * ------------------------------------------------
@@ -69,172 +153,41 @@ function getSharedLocationDistanceFromUser(
   userLongitude,
   match
 ) {
+  const validStores = [
+    match?.checkers,
+    match?.pnp,
+    match?.spar,
+  ].filter(hasValidCoordinates);
 
-  const checkersLatitude =
-    Number(
-      match.checkers?.latitude
-    );
-
-  const checkersLongitude =
-    Number(
-      match.checkers?.longitude
-    );
-
-  const pnpLatitude =
-    Number(
-      match.pnp?.latitude
-    );
-
-  const pnpLongitude =
-    Number(
-      match.pnp?.longitude
-    );
-
-
-  if (
-    !Number.isFinite(
-      checkersLatitude
-    ) ||
-    !Number.isFinite(
-      checkersLongitude
-    ) ||
-    !Number.isFinite(
-      pnpLatitude
-    ) ||
-    !Number.isFinite(
-      pnpLongitude
-    )
-  ) {
-
+  if (validStores.length < 2) {
     return Infinity;
   }
 
-
-  /*
-   * Midpoint between the two retailer
-   * branches represents the shared
-   * shopping location.
-   */
   const midpointLatitude =
-    (
-      checkersLatitude +
-      pnpLatitude
-    ) / 2;
-
+    validStores.reduce(
+      (sum, store) =>
+        sum + Number(store.latitude),
+      0
+    ) / validStores.length;
 
   const midpointLongitude =
-    (
-      checkersLongitude +
-      pnpLongitude
-    ) / 2;
-
+    validStores.reduce(
+      (sum, store) =>
+        sum + Number(store.longitude),
+      0
+    ) / validStores.length;
 
   return calculateDistanceKm(
-    userLatitude,
-    userLongitude,
+    Number(userLatitude),
+    Number(userLongitude),
     midpointLatitude,
     midpointLongitude
   );
 }
 
-
-/*
- * ------------------------------------------------
- * Add distance from user
- * ------------------------------------------------
- *
- * Used for fresh provider results.
- *
- * Cached stores already receive
- * distanceFromUser from storeCache.js.
- * ------------------------------------------------
- */
-
-function addDistanceFromUser(
-  stores,
-  latitude,
-  longitude
-) {
-
-  return stores
-    .map(
-      store => {
-
-        const storeLatitude =
-          Number(
-            store.latitude
-          );
-
-        const storeLongitude =
-          Number(
-            store.longitude
-          );
-
-
-        if (
-          !Number.isFinite(
-            storeLatitude
-          ) ||
-          !Number.isFinite(
-            storeLongitude
-          )
-        ) {
-
-          return {
-            ...store,
-
-            distanceFromUser:
-              Infinity,
-          };
-        }
-
-
-        return {
-          ...store,
-
-          distanceFromUser:
-            calculateDistanceKm(
-              latitude,
-              longitude,
-              storeLatitude,
-              storeLongitude
-            ),
-        };
-      }
-    )
-    .filter(
-      store =>
-        Number.isFinite(
-          store.distanceFromUser
-        ) &&
-        store.distanceFromUser <=
-          MAX_USER_DISTANCE_KM
-    )
-    .sort(
-      (a, b) =>
-        a.distanceFromUser -
-        b.distanceFromUser
-    );
-}
-
-
 /*
  * ------------------------------------------------
  * Load Checkers stores
- * ------------------------------------------------
- *
- * Strategy:
- *
- * 1. Look for fresh cached Checkers stores
- *    within 15 km.
- *
- * 2. If found, use cache.
- *
- * 3. Otherwise call Parse.
- *
- * 4. Normalize and save provider stores.
- *
- * 5. Return nearby stores only.
  * ------------------------------------------------
  */
 
@@ -242,162 +195,108 @@ async function getCheckersStoresForUser({
   latitude,
   longitude,
 }) {
-
-  // =====================================
-  // TRY CACHE FIRST
-  // =====================================
+  // CACHE FIRST
 
   try {
-
     const cachedStores =
       await getFreshCachedStoresNearby({
-        retailer:
-          "Checkers",
-
+        retailer: "Checkers",
         latitude,
-
         longitude,
-
-        maxDistanceKm:
-          MAX_USER_DISTANCE_KM,
+        maxDistanceKm: MAX_USER_DISTANCE_KM,
       });
 
-
-    if (
-      cachedStores.length >
-      0
-    ) {
-
+    if (cachedStores.length > 0) {
       console.log(
         `✓ Checkers store cache hit: ${cachedStores.length} nearby stores`
       );
 
-
       return {
-        stores:
-          cachedStores,
-
-        source:
-          "cache",
+        stores: cachedStores,
+        source: "cache",
+        error: null,
       };
     }
-
   } catch (error) {
-
     console.error(
       "Checkers store cache lookup failed:",
       error.message
     );
   }
 
-
-  // =====================================
-  // CACHE MISS → PROVIDER
-  // =====================================
+  // PROVIDER FALLBACK
 
   console.log(
     "✗ No fresh Checkers stores found within cache radius"
   );
 
-
   console.log(
     "→ Fetching Checkers stores from Parse..."
   );
 
-
-  const response =
-    await findCheckersStores(
+  try {
+    const response = await findCheckersStores(
       latitude,
       longitude
     );
 
+    const rawStores =
+      response?.data?.stores ||
+      response?.stores ||
+      response?.data ||
+      [];
 
-  const rawStores =
-    response
-      ?.data
-      ?.stores ||
-    response
-      ?.stores ||
-    response
-      ?.data ||
-    [];
+    const normalizedStores =
+      normalizeCheckersStores(rawStores);
 
+    if (normalizedStores.length > 0) {
+      try {
+        await saveStoresToCache({
+          retailer: "Checkers",
+          stores: normalizedStores,
+        });
 
-  const normalizedStores =
-    normalizeCheckersStores(
-      rawStores
-    );
-
-
-  // =====================================
-  // SAVE PROVIDER RESULTS
-  // =====================================
-
-  if (
-    normalizedStores.length >
-    0
-  ) {
-
-    try {
-
-      await saveStoresToCache({
-        retailer:
-          "Checkers",
-
-        stores:
-          normalizedStores,
-      });
-
-
-      console.log(
-        `✓ Cached ${normalizedStores.length} Checkers stores`
-      );
-
-    } catch (error) {
-
-      console.error(
-        "Checkers store cache save failed:",
-        error.message
-      );
+        console.log(
+          `✓ Cached ${normalizedStores.length} Checkers stores`
+        );
+      } catch (error) {
+        console.error(
+          "Checkers store cache save failed:",
+          error.message
+        );
+      }
     }
-  }
 
-
-  // =====================================
-  // KEEP NEARBY STORES
-  // =====================================
-
-  const nearbyStores =
-    addDistanceFromUser(
-      normalizedStores,
-      latitude,
-      longitude
+    return {
+      stores: addDistanceFromUser(
+        normalizedStores,
+        latitude,
+        longitude
+      ),
+      source: "api",
+      error: null,
+    };
+  } catch (error) {
+    console.error(
+      "Checkers store discovery failed:",
+      error.message
     );
 
-
-  return {
-    stores:
-      nearbyStores,
-
-    source:
-      "api",
-  };
+    return {
+      stores: [],
+      source: "unavailable",
+      error: error.message,
+    };
+  }
 }
-
 
 /*
  * ------------------------------------------------
  * Load Pick n Pay stores
  * ------------------------------------------------
  *
- * IMPORTANT:
- *
- * Cached PnP stores are trusted because
- * only approved grocery stores should be
- * written to the cache.
- *
- * filterPnpGroceryStores is therefore only
- * applied to fresh provider results.
+ * PnP failures are isolated.
+ * A Parse timeout must not crash Grossary Plus.
  * ------------------------------------------------
  */
 
@@ -406,174 +305,231 @@ async function getPnpStoresForUser({
   longitude,
   locationQuery,
 }) {
-
-  // =====================================
-  // TRY CACHE FIRST
-  // =====================================
+  // CACHE FIRST
 
   try {
-
     const cachedStores =
       await getFreshCachedStoresNearby({
-        retailer:
-          "Pick n Pay",
-
+        retailer: "Pick n Pay",
         latitude,
-
         longitude,
-
-        maxDistanceKm:
-          MAX_USER_DISTANCE_KM,
+        maxDistanceKm: MAX_USER_DISTANCE_KM,
       });
 
-
-    if (
-      cachedStores.length >
-      0
-    ) {
-
+    if (cachedStores.length > 0) {
       console.log(
         `✓ PnP store cache hit: ${cachedStores.length} nearby stores`
       );
 
-
-      /*
-       * DO NOT run filterPnpGroceryStores
-       * here.
-       *
-       * These stores are already approved
-       * Grossary cache records.
-       */
       return {
-        stores:
-          cachedStores,
-
-        source:
-          "cache",
+        stores: cachedStores,
+        source: "cache",
+        error: null,
       };
     }
-
   } catch (error) {
-
     console.error(
       "PnP store cache lookup failed:",
       error.message
     );
   }
 
-
-  // =====================================
-  // CACHE MISS → PROVIDER
-  // =====================================
+  // PROVIDER FALLBACK
 
   console.log(
     "✗ No fresh PnP stores found within cache radius"
   );
 
-
   console.log(
     "→ Fetching PnP stores from Parse..."
   );
 
-
-  if (!locationQuery) {
-
-    throw new Error(
-      "PnP location query is required for provider fallback."
-    );
-  }
-
-
-  const response =
-    await getPnpStores(
-      locationQuery
-    );
-
-
-  const rawStores =
-    response
-      ?.data
-      ?.stores ||
-    response
-      ?.stores ||
-    [];
-
-
-  const normalizedStores =
-    normalizePnpStores(
-      rawStores
-    );
-
-
-  /*
-   * Fresh provider results must be
-   * filtered before entering the cache.
-   */
-  const groceryStores =
-    filterPnpGroceryStores(
-      normalizedStores
-    );
-
-
-  // =====================================
-  // SAVE APPROVED PNP STORES
-  // =====================================
-
-  if (
-    groceryStores.length >
-    0
-  ) {
-
-    try {
-
-      await saveStoresToCache({
-        retailer:
-          "Pick n Pay",
-
-        stores:
-          groceryStores,
-      });
-
-
-      console.log(
-        `✓ Cached ${groceryStores.length} PnP stores`
-      );
-
-    } catch (error) {
-
-      console.error(
-        "PnP store cache save failed:",
-        error.message
+  try {
+    if (!locationQuery) {
+      throw new Error(
+        "PnP location query is missing"
       );
     }
-  }
 
+    const response = await getPnpStores(locationQuery);
 
-  // =====================================
-  // KEEP NEARBY STORES
-  // =====================================
+    const normalizedStores =
+      normalizePnpStores(response);
 
-  const nearbyStores =
-    addDistanceFromUser(
-      groceryStores,
-      latitude,
-      longitude
+    const filteredStores =
+      filterPnpGroceryStores(normalizedStores);
+
+    if (filteredStores.length > 0) {
+      try {
+        await saveStoresToCache({
+          retailer: "Pick n Pay",
+          stores: filteredStores,
+        });
+
+        console.log(
+          `✓ Cached ${filteredStores.length} PnP stores`
+        );
+      } catch (error) {
+        console.error(
+          "PnP store cache save failed:",
+          error.message
+        );
+      }
+    }
+
+    return {
+      stores: addDistanceFromUser(
+        filteredStores,
+        latitude,
+        longitude
+      ),
+      source: "api",
+      error: null,
+    };
+  } catch (error) {
+    console.error(
+      "PnP store discovery failed:",
+      error.message
     );
 
-
-  return {
-    stores:
-      nearbyStores,
-
-    source:
-      "api",
-  };
+    return {
+      stores: [],
+      source: "unavailable",
+      error: error.message,
+    };
+  }
 }
-
 
 /*
  * ------------------------------------------------
- * Find shared Checkers + PnP locations
+ * Load SPAR stores
+ * ------------------------------------------------
+ */
+
+async function getSparStoresForUser({
+  latitude,
+  longitude,
+}) {
+  // CACHE FIRST
+
+  try {
+    const cachedStores =
+      await getFreshCachedStoresNearby({
+        retailer: "SPAR",
+        latitude,
+        longitude,
+        maxDistanceKm: MAX_USER_DISTANCE_KM,
+      });
+
+    if (cachedStores.length > 0) {
+      console.log(
+        `✓ SPAR store cache hit: ${cachedStores.length} nearby stores`
+      );
+
+      return {
+        stores: cachedStores,
+        source: "cache",
+        error: null,
+      };
+    }
+  } catch (error) {
+    console.error(
+      "SPAR store cache lookup failed:",
+      error.message
+    );
+  }
+
+  // REEFAPI FALLBACK
+
+  console.log(
+    "✗ No fresh SPAR stores found within cache radius"
+  );
+
+  console.log(
+    "→ Fetching SPAR stores from ReefAPI..."
+  );
+
+  try {
+    const response = await reefSparRequest(
+      "/stores",
+      {
+        latitude,
+        longitude,
+        radius_km: MAX_USER_DISTANCE_KM,
+        limit: 100,
+        country_code: "ZA",
+      }
+    );
+
+    const normalizedStores =
+      normalizeReefSparStores(response);
+
+    console.log(
+      `SPAR stores normalized: ${normalizedStores.length}`
+    );
+
+    if (normalizedStores.length === 0) {
+      return {
+        stores: [],
+        source: "api",
+        error: null,
+      };
+    }
+
+    try {
+      await saveStoresToCache({
+        retailer: "SPAR",
+        stores: normalizedStores,
+      });
+
+      console.log(
+        `✓ Cached ${normalizedStores.length} SPAR stores`
+      );
+    } catch (error) {
+      console.error(
+        "SPAR store cache save failed:",
+        error.message
+      );
+    }
+
+    return {
+      stores: addDistanceFromUser(
+        normalizedStores,
+        latitude,
+        longitude
+      ),
+      source: "api",
+      error: null,
+    };
+  } catch (error) {
+    console.error(
+      "SPAR store provider failed:",
+      error.message
+    );
+
+    return {
+      stores: [],
+      source: "unavailable",
+      error: error.message,
+    };
+  }
+}
+
+/*
+ * ------------------------------------------------
+ * Find the closest store for each retailer
+ * ------------------------------------------------
+ *
+ * IMPORTANT:
+ *
+ * 1. Discover nearby stores for all retailers.
+ * 2. Calculate their distances from the user.
+ * 3. Select ONE Checkers branch.
+ * 4. Select ONE Pick n Pay branch.
+ * 5. Select ONE SPAR branch.
+ * 6. Return no more than three stores.
+ *
+ * No branch combinations are evaluated here.
  * ------------------------------------------------
  */
 
@@ -581,70 +537,33 @@ async function findSharedShoppingLocations(
   latitude,
   longitude
 ) {
-
-  // =====================================
-  // VALIDATE COORDINATES
-  // =====================================
-
-  latitude =
-    Number(
-      latitude
-    );
-
-  longitude =
-    Number(
-      longitude
-    );
-
+  latitude = Number(latitude);
+  longitude = Number(longitude);
 
   if (
-    !Number.isFinite(
-      latitude
-    ) ||
-    !Number.isFinite(
-      longitude
-    )
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
   ) {
-
     throw new Error(
       "Invalid user coordinates."
     );
   }
 
-
-  // =====================================
   // REVERSE GEOCODE USER
-  // =====================================
-  //
-  // Coordinates are used for cache
-  // selection.
-  //
-  // Reverse geocoding is kept mainly for:
-  //
-  // - API response / UI
-  // - PnP provider fallback
-  // =====================================
 
-  let userLocation =
-    {};
-
+  let userLocation = {};
 
   try {
-
-    userLocation =
-      await reverseGeocode(
-        latitude,
-        longitude
-      );
-
+    userLocation = await reverseGeocode(
+      latitude,
+      longitude
+    );
   } catch (error) {
-
     console.error(
       "Reverse geocoding failed:",
       error.message
     );
   }
-
 
   const locationQuery =
     userLocation?.city ||
@@ -653,259 +572,244 @@ async function findSharedShoppingLocations(
     userLocation?.municipality ||
     null;
 
-
   console.log(
     "Grossary Plus coordinates:",
     {
       latitude,
       longitude,
-      location:
-        locationQuery,
+      location: locationQuery,
     }
   );
 
-
-  // =====================================
-  // LOAD RETAILER STORES
-  // =====================================
+  // LOAD ALL THREE RETAILERS INDEPENDENTLY
 
   const [
     checkersResult,
     pnpResult,
-  ] =
-    await Promise.all([
+    sparResult,
+  ] = await Promise.all([
+    getCheckersStoresForUser({
+      latitude,
+      longitude,
+    }),
 
-      getCheckersStoresForUser({
-        latitude,
-        longitude,
-      }),
+    getPnpStoresForUser({
+      latitude,
+      longitude,
+      locationQuery,
+    }),
 
-      getPnpStoresForUser({
-        latitude,
-        longitude,
-        locationQuery,
-      }),
+    getSparStoresForUser({
+      latitude,
+      longitude,
+    }),
+  ]);
 
-    ]);
+  // DISCOVERED STORES
 
+  const allCheckersStores =
+    checkersResult.stores || [];
+
+  const allPnpStores =
+    pnpResult.stores || [];
+
+  const allSparStores =
+    sparResult.stores || [];
+
+  console.log(
+    `Checkers branches discovered within ${MAX_USER_DISTANCE_KM} km: ${allCheckersStores.length}`
+  );
+
+  console.log(
+    `Pick n Pay branches discovered within ${MAX_USER_DISTANCE_KM} km: ${allPnpStores.length}`
+  );
+
+  console.log(
+    `SPAR branches discovered within ${MAX_USER_DISTANCE_KM} km: ${allSparStores.length}`
+  );
+
+  // SELECT ONLY THE CLOSEST BRANCH PER RETAILER
+
+  const closestCheckersStore = selectClosestStore(
+    allCheckersStores,
+    latitude,
+    longitude
+  );
+
+  const closestPnpStore = selectClosestStore(
+    allPnpStores,
+    latitude,
+    longitude
+  );
+
+  const closestSparStore = selectClosestStore(
+    allSparStores,
+    latitude,
+    longitude
+  );
+
+  // LOG SELECTED BRANCHES
+
+  console.log(
+    "Selected closest Checkers:",
+    closestCheckersStore
+      ? {
+          store: closestCheckersStore.storeName,
+          storeId: closestCheckersStore.storeId,
+          distanceKm:
+            closestCheckersStore.distanceFromUser,
+        }
+      : "No nearby Checkers store found"
+  );
+
+  console.log(
+    "Selected closest Pick n Pay:",
+    closestPnpStore
+      ? {
+          store: closestPnpStore.storeName,
+          storeId: closestPnpStore.storeId,
+          distanceKm:
+            closestPnpStore.distanceFromUser,
+        }
+      : "No nearby Pick n Pay store found"
+  );
+
+  console.log(
+    "Selected closest SPAR:",
+    closestSparStore
+      ? {
+          store: closestSparStore.storeName,
+          storeId: closestSparStore.storeId,
+          distanceKm:
+            closestSparStore.distanceFromUser,
+        }
+      : "No nearby SPAR store found"
+  );
+
+  // ONLY ONE STORE PER RETAILER IS RETURNED
 
   const nearbyCheckersStores =
-    checkersResult.stores ||
-    [];
+    closestCheckersStore
+      ? [closestCheckersStore]
+      : [];
 
-
-  /*
-   * IMPORTANT:
-   *
-   * Do not filter cached PnP stores again.
-   *
-   * getPnpStoresForUser already handles
-   * provider filtering when necessary.
-   */
   const nearbyPnpStores =
-    pnpResult.stores ||
-    [];
+    closestPnpStore
+      ? [closestPnpStore]
+      : [];
 
+  const nearbySparStores =
+    closestSparStore
+      ? [closestSparStore]
+      : [];
 
-  console.log(
-    `Nearby Checkers stores: ${nearbyCheckersStores.length}`
-  );
-
-
-  console.log(
-    `Nearby PnP stores: ${nearbyPnpStores.length}`
-  );
-
-
-  // =====================================
-  // DEBUG STORE DETAILS
-  // =====================================
+  const selectedStoreCount =
+    nearbyCheckersStores.length +
+    nearbyPnpStores.length +
+    nearbySparStores.length;
 
   console.log(
-    "Checkers stores used for matching:",
-    nearbyCheckersStores.map(
-      store => ({
-        id:
-          store.providerStoreId,
-
-        name:
-          store.storeName,
-
-        latitude:
-          store.latitude,
-
-        longitude:
-          store.longitude,
-
-        distanceFromUser:
-          store.distanceFromUser,
-      })
-    )
+    `Total stores selected for Grossary Plus: ${selectedStoreCount}`
   );
-
 
   console.log(
-    "PnP stores used for matching:",
-    nearbyPnpStores.map(
-      store => ({
-        id:
-          store.providerStoreId,
-
-        name:
-          store.storeName,
-
-        type:
-          store.storeType,
-
-        latitude:
-          store.latitude,
-
-        longitude:
-          store.longitude,
-
-        distanceFromUser:
-          store.distanceFromUser,
-      })
-    )
+    "Maximum one branch per retailer. No additional branches will be evaluated."
   );
 
-
-  // =====================================
-  // MATCH SHARED SHOPPING LOCATIONS
-  // =====================================
+  // OPTIONAL SHARED-LOCATION MATCHING
+  // This now receives at most one store per retailer.
 
   const matchedLocations =
     matchSharedShoppingLocations(
       nearbyCheckersStores,
-      nearbyPnpStores
+      nearbyPnpStores,
+      nearbySparStores
     );
 
+  const sharedLocations = matchedLocations
+    .map(match => ({
+      ...match,
+
+      distanceFromUserKm:
+        getSharedLocationDistanceFromUser(
+          latitude,
+          longitude,
+          match
+        ),
+    }))
+    .filter(match =>
+      Number.isFinite(match.distanceFromUserKm)
+    )
+    .sort((a, b) => {
+      const distanceA = Number(a.distanceKm);
+      const distanceB = Number(b.distanceKm);
+
+      if (
+        Number.isFinite(distanceA) &&
+        Number.isFinite(distanceB) &&
+        distanceA !== distanceB
+      ) {
+        return distanceA - distanceB;
+      }
+
+      return (
+        a.distanceFromUserKm -
+        b.distanceFromUserKm
+      );
+    });
 
   console.log(
-    `Shared retailer matches: ${matchedLocations.length}`
+    `Shared location matches among selected stores: ${sharedLocations.length}`
   );
 
-
-  // =====================================
-  // CALCULATE USER DISTANCE
-  // =====================================
-
-  const sharedLocations =
-    matchedLocations
-      .map(
-        match => ({
-
-          ...match,
-
-          distanceFromUserKm:
-            getSharedLocationDistanceFromUser(
-              latitude,
-              longitude,
-              match
-            ),
-        })
-      )
-      .filter(
-        match =>
-          Number.isFinite(
-            match.distanceFromUserKm
-          )
-      )
-      .sort(
-        (a, b) =>
-          a.distanceFromUserKm -
-          b.distanceFromUserKm
-      );
-
-
-  // =====================================
-  // DEBUG NEAREST LOCATION
-  // =====================================
-
-  if (
-    sharedLocations.length >
-    0
-  ) {
-
-    const nearest =
-      sharedLocations[0];
-
-
-    console.log(
-      "Nearest Grossary Plus location:",
-      {
-
-        checkers:
-          nearest.checkers
-            ?.storeName,
-
-        checkersId:
-          nearest.checkers
-            ?.providerStoreId,
-
-        pnp:
-          nearest.pnp
-            ?.storeName,
-
-        pnpId:
-          nearest.pnp
-            ?.providerStoreId,
-
-        distanceFromUserKm:
-          nearest
-            .distanceFromUserKm,
-
-        distanceBetweenStoresKm:
-          nearest
-            .distanceKm,
-      }
-    );
-
-  } else {
-
-    console.log(
-      "No shared Checkers + PnP location found within range."
-    );
-  }
-
-
-  // =====================================
-  // RESPONSE
-  // =====================================
+  // RETURN SELECTED STORES
 
   return {
-
     userLocation,
 
-    checkersStores:
-      nearbyCheckersStores,
+    // These arrays now contain ZERO or ONE store each.
+    checkersStores: nearbyCheckersStores,
+    pnpStores: nearbyPnpStores,
+    sparStores: nearbySparStores,
 
-    pnpStores:
-      nearbyPnpStores,
+    // Direct access to the selected closest branches.
+    closestStores: {
+      checkers: closestCheckersStore,
+      pnp: closestPnpStore,
+      spar: closestSparStore,
+    },
 
     sharedLocations,
 
     storeSources: {
+      checkers: checkersResult.source,
+      pnp: pnpResult.source,
+      spar: sparResult.source,
+    },
 
-      checkers:
-        checkersResult.source,
-
-      pnp:
-        pnpResult.source,
+    storeErrors: {
+      checkers: checkersResult.error || null,
+      pnp: pnpResult.error || null,
+      spar: sparResult.error || null,
     },
   };
 }
 
+/*
+ * ------------------------------------------------
+ * Exports
+ * ------------------------------------------------
+ */
 
 module.exports = {
-
   findSharedShoppingLocations,
 
   getSharedLocationDistanceFromUser,
 
   getCheckersStoresForUser,
-
   getPnpStoresForUser,
+  getSparStoresForUser,
 
   addDistanceFromUser,
+  selectClosestStore,
 };

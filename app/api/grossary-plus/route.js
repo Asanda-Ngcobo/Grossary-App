@@ -900,422 +900,616 @@ console.log(
     );
 
 
-    // =====================================
-    // 9. FIND SHARED SHOPPING LOCATIONS
-    // =====================================
+// ========================================
+// 9. DISCOVER SHARED AND INDIVIDUAL STORES
+// ========================================
 
-    console.log(
-      "Finding nearby Grossary Plus locations..."
+console.log("Finding nearby Grossary Plus locations...");
+
+const discovery = await findSharedShoppingLocations(
+  userLatitude,
+  userLongitude
+);
+
+if (!discovery) {
+  return NextResponse.json(
+    {
+      success: false,
+      error: "STORE_DISCOVERY_FAILED",
+      message: "Could not discover nearby grocery stores.",
+    },
+    { status: 500 }
+  );
+}
+
+const MAX_USER_DISTANCE_KM = 5;
+
+const retailerDefinitions = {
+  checkers: {
+    name: "Checkers",
+  },
+  pnp: {
+    name: "Pick n Pay",
+  },
+  spar: {
+    name: "SPAR",
+  },
+};
+
+function getStoreId(store) {
+  return (
+    store?.storeId ??
+    store?.providerStoreId ??
+    store?.store_id ??
+    null
+  );
+}
+
+function getStoreName(store, retailerKey) {
+  return (
+    store?.storeName ??
+    store?.name ??
+    retailerDefinitions[retailerKey]?.name ??
+    retailerKey
+  );
+}
+
+function getStoreDistance(store) {
+  const distance = Number(
+    store?.distanceFromUser ??
+    store?.distanceFromUserKm ??
+    store?.distanceKm
+  );
+
+  return Number.isFinite(distance)
+    ? distance
+    : Infinity;
+}
+
+function createRetailerLocation(store, retailerKey) {
+  const storeId = getStoreId(store);
+
+  if (!storeId) {
+    return null;
+  }
+
+  return {
+    storeId: String(storeId),
+
+    storeName: getStoreName(
+      store,
+      retailerKey
+    ),
+
+    location:
+      store?.location ??
+      store?.address?.suburb ??
+      store?.address?.city ??
+      store?.address?.street ??
+      null,
+
+    street:
+      store?.street ??
+      store?.address?.street ??
+      null,
+
+    latitude: Number(store?.latitude),
+    longitude: Number(store?.longitude),
+  };
+}
+
+function createSharedLocation(match) {
+  const location = {
+    name: "Shared shopping location",
+
+    distanceKm:
+      match.distanceFromUserKm ?? null,
+
+    distanceBetweenStoresKm:
+      match.distanceBetweenStoresKm ??
+      match.distanceKm ??
+      null,
+  };
+
+  let retailerCount = 0;
+
+  for (const retailerKey of Object.keys(retailerDefinitions)) {
+    const store = match?.[retailerKey];
+
+    if (!store) continue;
+
+    const retailerLocation = createRetailerLocation(
+      store,
+      retailerKey
     );
 
+    if (!retailerLocation) continue;
 
-    const discovery =
-      await findSharedShoppingLocations(
-        userLatitude,
-        userLongitude
-      );
+    location[retailerKey] = retailerLocation;
+    retailerCount++;
+  }
 
+  if (retailerCount < 2) {
+    return null;
+  }
 
-    if (
-      !discovery ||
-      !Array.isArray(
-        discovery
-          .sharedLocations
-      ) ||
-      discovery
-        .sharedLocations
-        .length ===
-        0
-    ) {
+  return location;
+}
 
-      console.log(
-        "No shared shopping locations found."
-      );
+function createIndividualLocation(
+  store,
+  retailerKey
+) {
+  const retailerLocation = createRetailerLocation(
+    store,
+    retailerKey
+  );
 
+  if (!retailerLocation) {
+    return null;
+  }
 
-      return NextResponse.json(
-        {
-          success:
-            false,
+  const distanceKm = getStoreDistance(store);
 
-          error:
-            "NO_SHARED_LOCATION",
+  if (
+    !Number.isFinite(distanceKm) ||
+    distanceKm > MAX_USER_DISTANCE_KM
+  ) {
+    return null;
+  }
 
-          message:
-            "No nearby shopping location with both Checkers and Pick n Pay was found.",
-        },
-        {
-          status:
-            404,
-        }
-      );
+  return {
+    name: retailerLocation.storeName,
+    distanceKm,
+    [retailerKey]: retailerLocation,
+  };
+}
+
+function getOptimizationTotal(optimization) {
+  const total = Number(
+    optimization?.optimized?.total
+  );
+
+  return Number.isFinite(total)
+    ? total
+    : Infinity;
+}
+
+function getOptimizationCoverage(optimization) {
+  return {
+    itemCount: Number(
+      optimization?.itemCount ?? items.length
+    ),
+
+    matchedCount: Number(
+      optimization?.matchedCount ?? 0
+    ),
+
+    unmatchedCount: Number(
+      optimization?.unmatchedCount ?? items.length
+    ),
+
+    complete:
+      optimization?.complete === true,
+  };
+}
+
+async function runLocationOptimization(
+  location,
+  mode,
+  retailerKeys
+) {
+  try {
+    console.log(
+      `Optimizing ${mode} location:`,
+      location.name,
+      retailerKeys
+    );
+
+    const optimization =
+      await optimizeShoppingLocation({
+        items,
+        location,
+        latitude: userLatitude,
+        longitude: userLongitude,
+      });
+
+    if (!optimization) {
+      return null;
     }
 
-
-    console.log(
-      "Shared shopping locations:",
-      discovery
-        .sharedLocations
-        .length
-    );
-
-
-    // =====================================
-    // 10. SELECT NEAREST LOCATION
-    // =====================================
-
-    /*
-     * findSharedShoppingLocations()
-     * already sorts locations by
-     * distance from the user.
-     */
-
-    const nearest =
-      discovery
-        .sharedLocations[0];
-
-
-    console.log(
-      "Nearest Grossary Plus location:"
-    );
-
-
-    console.log({
-      checkers:
-        nearest
-          .checkers
-          ?.storeName,
-
-      checkersId:
-        nearest
-          .checkers
-          ?.providerStoreId,
-
-      pnp:
-        nearest
-          .pnp
-          ?.storeName,
-
-      pnpId:
-        nearest
-          .pnp
-          ?.providerStoreId,
+    return {
+      mode,
+      location,
+      optimization,
 
       distanceFromUserKm:
-        nearest
-          .distanceFromUserKm,
+        Number(location.distanceKm),
 
-      distanceBetweenStoresKm:
-        nearest
-          .distanceKm,
-    });
+      coverage:
+        getOptimizationCoverage(optimization),
 
+      total:
+        getOptimizationTotal(optimization),
 
-    // =====================================
-    // 11. VALIDATE STORE IDS
-    // =====================================
-
-    const checkersStoreId =
-      nearest
-        ?.checkers
-        ?.providerStoreId;
-
-
-    const pnpStoreId =
-      nearest
-        ?.pnp
-        ?.providerStoreId;
-
-
-    if (
-      !checkersStoreId ||
-      !pnpStoreId
-    ) {
-
-      console.error(
-        "Shared location is missing retailer store IDs."
-      );
-
-
-      return NextResponse.json(
-        {
-          success:
-            false,
-
-          error:
-            "INVALID_SHARED_LOCATION",
-
-          message:
-            "The selected shopping location is missing retailer information.",
-        },
-        {
-          status:
-            500,
-        }
-      );
-    }
-
-
-    // =====================================
-    // 12. BUILD OPTIMIZER LOCATION
-    // =====================================
-
-    const location = {
-
-      /*
-       * Until Grossary has a canonical
-       * shopping-centre name, use the
-       * Checkers location/name.
-       */
-
-      name:
-        nearest
-          .checkers
-          ?.location ||
-        nearest
-          .checkers
-          ?.storeName ||
-        nearest
-          .pnp
-          ?.storeName ||
-        "Shopping location",
-
-
-      distanceKm:
-        nearest
-          .distanceFromUserKm,
-
-
-      distanceBetweenStoresKm:
-        nearest
-          .distanceKm,
-
-
-      checkers: {
-
-        storeId:
-          checkersStoreId,
-
-        storeName:
-          nearest
-            .checkers
-            ?.storeName ||
-          "Checkers",
-
-        location:
-          nearest
-            .checkers
-            ?.location ||
-          null,
-
-        latitude:
-          nearest
-            .checkers
-            ?.latitude,
-
-        longitude:
-          nearest
-            .checkers
-            ?.longitude,
-      },
-
-
-      pnp: {
-
-        storeId:
-          pnpStoreId,
-
-        storeName:
-          nearest
-            .pnp
-            ?.storeName ||
-          "Pick n Pay",
-
-        street:
-          nearest
-            .pnp
-            ?.address
-            ?.street ||
-          null,
-
-        latitude:
-          nearest
-            .pnp
-            ?.latitude,
-
-        longitude:
-          nearest
-            .pnp
-            ?.longitude,
-      },
+      retailers:
+        retailerKeys.map(
+          key => retailerDefinitions[key].name
+        ),
     };
 
-
-    console.log(
-      "Optimizer location:",
-      location
+  } catch (error) {
+    console.error(
+      `Optimization failed for ${location.name}:`,
+      error?.message || error
     );
 
-
-    // =====================================
-    // 13. PRICE + OPTIMIZE
-    // =====================================
-
-    console.log(
-      "Starting basket optimization..."
-    );
+    return null;
+  }
+}
 
 
-   const optimization =
-  await optimizeShoppingLocation({
-    items,
-    location,
-    latitude: userLatitude,
-    longitude: userLongitude,
-  });
+// ========================================
+// 10. BUILD SHARED LOCATION CANDIDATES
+// ========================================
 
-    if (
-      !optimization
-    ) {
+const sharedLocations = Array.isArray(
+  discovery.sharedLocations
+)
+  ? discovery.sharedLocations
+  : [];
 
-      console.error(
-        "Optimizer returned no result."
-      );
+const sharedCandidates = sharedLocations
+  .map(match => {
+    const location = createSharedLocation(match);
 
-
-      return NextResponse.json(
-        {
-          success:
-            false,
-
-          error:
-            "OPTIMIZATION_FAILED",
-
-          message:
-            "Grossary Plus could not optimize this grocery list.",
-        },
-        {
-          status:
-            500,
-        }
-      );
+    if (!location) {
+      return null;
     }
 
+    const retailerKeys = Object.keys(
+      retailerDefinitions
+    ).filter(key => Boolean(location[key]));
 
-    console.log(
-      "Grossary Plus optimization complete:",
-      {
-        complete:
-          optimization
-            .complete,
+    return {
+      match,
+      location,
+      retailerKeys,
+    };
+  })
+  .filter(Boolean);
 
-        itemCount:
-          optimization
-            .itemCount,
+console.log(
+  "Qualifying shared locations:",
+  sharedCandidates.length
+);
 
-        matchedCount:
-          optimization
-            .matchedCount,
 
-        unmatchedCount:
-          optimization
-            .unmatchedCount,
+// ========================================
+// 11. SELECT SHARED OR SEPARATE-STORE MODE
+// ========================================
 
-        optimizedTotal:
-          optimization
-            ?.optimized
-            ?.total,
+let mode = "separate";
+let successfulResults = [];
 
-        storesUsed:
-          optimization
-            ?.optimized
-            ?.storesUsed,
+if (sharedCandidates.length > 0) {
+  mode = "shared";
 
-        promotionalSavings:
-          optimization
-            ?.optimized
-            ?.promotionalSavings,
+  console.log(
+    "Shared locations found. Using shared-location optimization."
+  );
 
-        combinationSavings:
-          optimization
-            ?.combinationSavings,
+  const results = await Promise.all(
+    sharedCandidates.map(candidate =>
+      runLocationOptimization(
+        candidate.location,
+        "shared",
+        candidate.retailerKeys
+      )
+    )
+  );
+
+  successfulResults = results.filter(Boolean);
+
+} else {
+  console.log(
+    "No shared locations within 1 km. Using separate-store fallback."
+  );
+
+  // ======================================
+  // 11A. COLLECT INDIVIDUAL STORES WITHIN 5 KM
+  // ======================================
+
+  const individualStoreGroups = {
+    checkers: discovery.checkersStores || [],
+    pnp: discovery.pnpStores || [],
+    spar: discovery.sparStores || [],
+  };
+
+  const individualCandidates = [];
+
+  for (const retailerKey of Object.keys(
+    individualStoreGroups
+  )) {
+    const stores = individualStoreGroups[retailerKey];
+
+    for (const store of stores) {
+      const distanceKm = getStoreDistance(store);
+
+      if (
+        !Number.isFinite(distanceKm) ||
+        distanceKm > MAX_USER_DISTANCE_KM
+      ) {
+        continue;
       }
-    );
 
+      const location = createIndividualLocation(
+        store,
+        retailerKey
+      );
 
-    // =====================================
-    // 14. RESPONSE
-    // =====================================
+      if (!location) {
+        console.warn(
+          `Skipping ${retailerKey} store without a valid store ID:`,
+          store
+        );
 
+        continue;
+      }
+
+      individualCandidates.push({
+        location,
+        retailerKey,
+        distanceKm,
+      });
+    }
+  }
+
+  // Closest stores first.
+  individualCandidates.sort(
+    (a, b) => a.distanceKm - b.distanceKm
+  );
+
+  console.log(
+    "Individual stores within 5 km:",
+    individualCandidates.length
+  );
+
+  if (individualCandidates.length === 0) {
     return NextResponse.json(
       {
-        success:
-          true,
-
-
+        success: false,
+        error: "NO_NEARBY_STORES",
+        message:
+          "No supported grocery stores were found within 5 km of your location.",
         result: {
-
-          // -------------------------------
-          // LIST
-          // -------------------------------
-
-          list: {
-
-            id:
-              list.id,
-
-            name:
-              list
-                .list_name,
-
-            budget:
-              list
-                .list_budget,
-
-            itemCount:
-              items.length,
-          },
-
-
-          // -------------------------------
-          // USER LOCATION
-          // -------------------------------
-
-          userLocation:
-            discovery
-              .userLocation,
-
-
-          // -------------------------------
-          // SELECTED SHOPPING LOCATION
-          // -------------------------------
-
-          shoppingLocation:
-            location,
-
-
-          // -------------------------------
-          // OPTIMIZED SHOPPING PLAN
-          // -------------------------------
-
-          optimization,
-
-
-          // -------------------------------
-          // LOCATION DISCOVERY INFO
-          // -------------------------------
-
-          sharedLocationCount:
-            discovery
-              .sharedLocations
-              .length,
+          userLocation: discovery.userLocation,
+          sharedLocationCount: 0,
+          storeSources: discovery.storeSources,
+          storeErrors: discovery.storeErrors,
         },
       },
-      {
-        status:
-          200,
-      }
+      { status: 404 }
     );
+  }
+
+  // ======================================
+  // 11B. OPTIMIZE EACH STORE INDEPENDENTLY
+  // ======================================
+
+  const results = await Promise.all(
+    individualCandidates.map(candidate =>
+      runLocationOptimization(
+        candidate.location,
+        "separate",
+        [candidate.retailerKey]
+      )
+    )
+  );
+
+  successfulResults = results.filter(Boolean);
+}
+
+
+// ========================================
+// 12. HANDLE OPTIMIZATION FAILURES
+// ========================================
+
+if (successfulResults.length === 0) {
+  return NextResponse.json(
+    {
+      success: false,
+      error: "OPTIMIZATION_FAILED",
+      message:
+        "Grossary Plus found nearby stores but could not retrieve usable prices. Please try again.",
+      result: {
+        mode,
+        userLocation: discovery.userLocation,
+        storeSources: discovery.storeSources,
+        storeErrors: discovery.storeErrors,
+      },
+    },
+    { status: 503 }
+  );
+}
+
+
+// ========================================
+// 13. CHOOSE BEST AND CONVENIENT OPTIONS
+// ========================================
+
+// A complete basket is required for the Best recommendation.
+// This prevents a store with fewer matched products from
+// appearing cheaper simply because fewer items were priced.
+
+const completeResults = successfulResults.filter(
+  result =>
+    result.coverage.complete &&
+    Number.isFinite(result.total)
+);
+
+// Lowest total among complete baskets.
+const bestOption = completeResults.length > 0
+  ? [...completeResults].sort(
+      (a, b) => a.total - b.total
+    )[0]
+  : null;
+
+// Closest successfully optimized location.
+const convenientOption = [...successfulResults].sort(
+  (a, b) =>
+    a.distanceFromUserKm -
+    b.distanceFromUserKm
+)[0];
+
+// If both options are the same physical recommendation,
+// return it only once.
+function getRecommendationIdentity(result) {
+  if (!result) return null;
+
+  const retailerKey = result.retailers?.[0] || "";
+
+  const retailerLocation =
+    result.location?.[retailerKey];
+
+  if (retailerLocation?.storeId) {
+    return `${retailerKey}:${retailerLocation.storeId}`;
+  }
+
+  return result.location?.name || null;
+}
+
+const bestIdentity =
+  getRecommendationIdentity(bestOption);
+
+const convenientIdentity =
+  getRecommendationIdentity(convenientOption);
+
+const sameRecommendation =
+  Boolean(bestOption) &&
+  Boolean(convenientOption) &&
+  bestIdentity === convenientIdentity;
+
+const recommendations = [];
+
+if (bestOption) {
+  recommendations.push({
+    type: "best",
+    label: "Best",
+    reason: "Lowest complete basket total",
+    ...bestOption,
+  });
+}
+
+if (
+  convenientOption &&
+  !sameRecommendation
+) {
+  recommendations.push({
+    type: "convenient",
+    label: "Convenient",
+    reason: "Closest successfully priced location",
+    ...convenientOption,
+  });
+}
+
+
+// ========================================
+// 14. RESPONSE
+// ========================================
+
+const primaryOption =
+  bestOption ||
+  convenientOption;
+
+console.log(
+  "Grossary Plus recommendations:",
+  {
+    mode,
+    successfulOptions: successfulResults.length,
+    best: bestOption?.location?.name || null,
+    bestTotal: bestOption?.total ?? null,
+    convenient:
+      convenientOption?.location?.name || null,
+    convenientDistance:
+      convenientOption?.distanceFromUserKm ?? null,
+    sameRecommendation,
+  }
+);
+
+return NextResponse.json(
+  {
+    success: true,
+
+    result: {
+      // LIST
+      list: {
+        id: list.id,
+        name: list.list_name,
+        budget: list.list_budget,
+        itemCount: items.length,
+      },
+
+      // USER LOCATION
+      userLocation: discovery.userLocation,
+
+      // STRATEGY
+      mode,
+
+      // RECOMMENDATIONS
+      recommendations,
+
+      bestOption:
+        bestOption
+          ? {
+              ...bestOption,
+              label: "Best",
+            }
+          : null,
+
+      convenientOption:
+        convenientOption
+          ? {
+              ...convenientOption,
+              label: sameRecommendation
+                ? "Best and Convenient"
+                : "Convenient",
+            }
+          : null,
+
+      sameRecommendation,
+
+      // BACKWARDS-COMPATIBLE FIELDS
+      shoppingLocation:
+        primaryOption?.location ?? null,
+
+      optimization:
+        primaryOption?.optimization ?? null,
+
+      // DISCOVERY INFORMATION
+      sharedLocationCount:
+        sharedCandidates.length,
+
+      optimizedLocationCount:
+        successfulResults.length,
+
+      storeSources:
+        discovery.storeSources,
+
+      storeErrors:
+        discovery.storeErrors,
+
+      // Explain when no complete basket was found.
+      recommendationMessage:
+        bestOption
+          ? null
+          : "No store could price every item on your list. The Convenient option is shown with its matched-item coverage; a Best complete-basket recommendation is unavailable.",
+    },
+  },
+  {
+    status: 200,
+  }
+);
 
 
   } catch (error) {
