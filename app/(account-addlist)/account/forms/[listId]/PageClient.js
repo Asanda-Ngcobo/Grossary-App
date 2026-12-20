@@ -367,6 +367,9 @@ export default function PageClient({ listId, list_name,
     setActiveTip(0);
   }
 
+  const fmt = (n) =>
+  Number(n).toLocaleString("en-ZA", { maximumFractionDigits: 0 })
+
   return (
     <div>
       {/* Header Card (scrolls with the page) */}
@@ -408,8 +411,31 @@ export default function PageClient({ listId, list_name,
 
           <div className="flex flex-col justify-between font-bold">
             <ListMoneySpent money_spent={money_spent} />
-            {plan && <p className='text-xs text-gray-400'>Expected Spending &plusmn;R{plan}</p>}
-            {plan && <p className='text-xs text-gray-400'>grossary<span>+</span>{" "}savings &plusmn;R{savings}</p>}
+           {plan != null && plan !== "" && (
+  <div className="mt-2 w-full divide-y divide-gray-100 rounded-xl border border-gray-100 bg-gray-50 text-sm">
+    <div className="flex items-center justify-between px-3 py-2">
+      <span className="flex items-center gap-2 text-gray-500">
+        <span className="h-2 w-2 rounded-full bg-[#1EC677]" />
+        Expected spending
+      </span>
+      <span className="font-semibold text-gray-800 tabular-nums">
+        ≈ R{fmt(plan)}
+      </span>
+    </div>
+
+    {savings != null && savings !== "" && (
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="flex items-center gap-2 text-gray-500">
+          <span className="h-2 w-2 rounded-full bg-[#0B2E1E]" />
+          Grossary+ savings
+        </span>
+        <span className="font-semibold text-gray-800 tabular-nums">
+          ≈ R{fmt(savings)}
+        </span>
+      </div>
+    )}
+  </div>
+)}
           </div>
 
           <div className="flex flex-col items-center justify-center mt-4 space-y-4">
@@ -790,7 +816,7 @@ export default function PageClient({ listId, list_name,
                   <button
 
                     className="h-10 min-w-[300px] px-2 active:bg-gray-600
-                     bg-[#1EC677]  cursor-pointer  rounded-lg text-[#04284B]
+                     bg-[#0B2E1E]  cursor-pointer  rounded-lg text-white
                     font-semibold hover:bg-[#041527] transition-colors"
                   >
                     <Link href={`/account/cards`}>Go To cards</Link>
@@ -799,7 +825,7 @@ export default function PageClient({ listId, list_name,
                   <button
 
                     className="h-10 min-w-[300px] px-2
-                    active:bg-gray-600 bg-[#E2F3F4]  cursor-pointer
+                    active:bg-gray-600 bg-[#1EC677]  cursor-pointer
                     rounded-lg text-[#04284B]
                     font-semibold hover:bg-[#041527] transition-colors"
                   >
