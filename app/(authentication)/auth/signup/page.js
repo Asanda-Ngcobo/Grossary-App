@@ -107,7 +107,8 @@ export default function Page() {
         md:max-w-5xl md:h-[min(640px,85vh)]
         md:rounded-3xl md:shadow-2xl md:overflow-hidden md:bg-white"
       >
-        <Visuals />
+        <Testimonials/>
+        {/* <Visuals /> */}
         <SocialAuth />
       </div>
     </main>
