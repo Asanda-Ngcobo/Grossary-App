@@ -7,7 +7,10 @@ import {
   createClient,
 } from "@/app/_utils/supabase/server";
 
-
+export const metadata = {
+  title: "Subscribe | Grossary",
+  description: "Grossary - a simple, all-in-one grocery app that helps you",
+};
 // ========================================
 // SUBSCRIBE PAGE
 // ========================================
@@ -155,7 +158,7 @@ export default async function SubscribePage() {
                 text-[#1EC677]
               "
             >
-              R50 or more
+              R50
             </span>{" "}
             per 6 Items
           </h1>
@@ -176,6 +179,211 @@ export default async function SubscribePage() {
         {/* =================================
             PRICING CARD
         ================================= */}
+ {/* <div
+          className="
+            bg-white
+            border
+            border-gray-100
+            rounded-3xl
+            p-6
+            mt-8
+          "
+        >
+        <p className="my-3">Student Plan</p>
+          {/* PRICE */}
+
+          {/* <div
+            className="
+              flex
+              items-end
+              gap-1
+            "
+          >
+
+             
+
+            <span
+              className="
+                text-4xl
+                font-bold
+                text-[#0B2E1E]
+              "
+            >
+              R19
+            </span>
+
+
+            <span
+              className="
+                text-gray-500
+                mb-1
+              "
+            >
+              /month
+            </span>
+ <span
+              className="
+                text-xl
+                font-bold
+                text-[#0B2E1E]
+                
+              "
+            >
+              save R10
+            </span>
+          </div> */}
+
+
+          {/* =================================
+              FREE TRIAL
+
+              Only show this if the user
+              has never used their trial.
+          ================================= */}
+{/* 
+          {trialEligible && (
+
+            <p
+              className="
+                text-[#1EC677]
+                font-semibold
+                mt-2
+              "
+            >
+              First 30 days free
+            </p>
+
+          )}
+
+
+          <div
+            className="
+              border-t
+              border-gray-100
+              my-6
+            "
+          /> */}
+
+
+          {/* =================================
+              FEATURES
+          ================================= */}
+
+          {/* <div
+            className="
+              space-y-4
+              text-sm
+              text-[#0B2E1E]
+            "
+          >
+
+            <p>
+              ✓ Compare your list across
+              nearby stores
+            </p>
+
+            <p>
+              ✓ Find the cheapest store
+              for each item
+            </p>
+
+            <p>
+              ✓ Get your best-value
+              shopping plan
+            </p>
+
+            <p>
+              ✓ Compare it with the
+              convenience of one store
+            </p>
+
+            <p>
+              ✓ See retailer promotional
+              savings
+            </p>
+
+          </div> */}
+
+
+          {/* =================================
+              SUBSCRIBE
+          ================================= */}
+{/* 
+          <SubscribeButton
+            trialEligible={
+              trialEligible
+            }
+          />
+ */}
+
+          {/* =================================
+              SUBSCRIPTION TERMS
+          ================================= */}
+
+          {/* <p
+            className="
+              text-xs
+              text-gray-400
+              text-center
+              leading-5
+              mt-4
+            "
+          >
+
+            {trialEligible
+              ? "   R1 card verification now. Then, R19/month after your 30-day free trial. Cancel anytime."
+              : "R19/month. Cancel anytime."}
+
+          </p>
+
+
+          <div
+            className="
+              flex
+              justify-center
+              gap-3
+              flex-wrap
+              mt-2
+              text-xs
+              text-gray-400
+            "
+          >
+
+            <Link
+              href="/company/cancellationpolicy"
+              className="
+                underline
+                hover:text-[#0B2E1E]
+              "
+            >
+              Cancellation Policy
+            </Link>
+
+
+            <Link
+              href="/company/terms"
+              className="
+                underline
+                hover:text-[#0B2E1E]
+              "
+            >
+              Terms
+            </Link>
+
+
+            <Link
+              href="/company/privacy"
+              className="
+                underline
+                hover:text-[#0B2E1E]
+              "
+            >
+              Privacy
+            </Link>
+
+          </div>
+
+        </div> */} 
 
         <div
           className="
@@ -187,7 +395,7 @@ export default async function SubscribePage() {
             mt-8
           "
         >
-
+ {/* <p className="my-3">Basic Plan</p> */}
           {/* PRICE */}
 
           <div
@@ -237,7 +445,7 @@ export default async function SubscribePage() {
                 mt-2
               "
             >
-              First 7 days free
+              First 30 days free
             </p>
 
           )}
@@ -318,7 +526,7 @@ export default async function SubscribePage() {
           >
 
             {trialEligible
-              ? "   R1 refundable card verification now. Then, R29/month after your 7-day free trial. Cancel anytime."
+              ? "   R1 card verification now. Then, R29/month after your 30-day free trial. Cancel anytime."
               : "R29/month. Cancel anytime."}
 
           </p>

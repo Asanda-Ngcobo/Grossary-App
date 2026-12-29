@@ -169,7 +169,7 @@ export default function SubscribeButton({
           loading
             ? "Opening secure checkout..."
             : trialEligible
-              ? "Claim 7-Day Free Trial"
+              ? "Claim 30-Day Free Trial"
               : "Resubscribe"
         }
 

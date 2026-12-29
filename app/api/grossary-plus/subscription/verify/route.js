@@ -1546,7 +1546,7 @@ export async function POST(
 
         trialEndsAt.setDate(
           trialEndsAt.getDate() +
-          7
+          30
         );
 
 
